@@ -1,0 +1,18 @@
+﻿# Secretos
+.env
+.env.*
+!.env.example
+
+# Datos locales
+.n8n/
+data/
+backups/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Archivos temporales
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
