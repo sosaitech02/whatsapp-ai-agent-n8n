@@ -1,0 +1,49 @@
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION}
+    container_name: wa-agent-n8n
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - N8N_EDITOR_BASE_URL=http://localhost:5678/
+      - WEBHOOK_URL=${WEBHOOK_URL}
+      - N8N_PROXY_HOPS=1
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
+      - N8N_SECURE_COOKIE=false
+      - GENERIC_TIMEZONE=America/Managua
+      - TZ=America/Managua
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+      # Permite al Code Node leer secretos del entorno.
+      # Mantener el acceso al editor estrictamente local.
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      - META_APP_SECRET=${META_APP_SECRET}
+      - META_VERIFY_TOKEN=${META_VERIFY_TOKEN}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - wa_internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: wa-agent-proxy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - n8n
+    networks:
+      - wa_internal
+
+volumes:
+  n8n_data:
+
+networks:
+  wa_internal:
+    driver: bridge

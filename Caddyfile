@@ -1,0 +1,11 @@
+:80 {
+    @whatsapp_webhooks path /webhook/* /webhook-test/*
+
+    handle @whatsapp_webhooks {
+        reverse_proxy n8n:5678
+    }
+
+    handle {
+        respond "Not Found" 404
+    }
+}

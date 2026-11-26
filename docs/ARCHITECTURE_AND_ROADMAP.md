@@ -1,0 +1,129 @@
+# WhatsApp AI Agent (n8n + Meta Cloud API + Supabase) — Arquitectura y Roadmap
+
+## 1. Visión general y objetivo del sistema
+Agente comercial de WhatsApp orientado a ingeniería de producción para los servicios de desarrollo de software a la medida de **Cruzmar Sosa** (León, Nicaragua). El sistema cumple dos responsabilidades principales:
+1. **Atención comercial inteligente:** responder consultas sobre servicios, metodología y capacidades en un único mensaje claro y profesional.
+2. **Captación y transferencia (*handover*):** identificar oportunidades reales de negocio (nombre, tipo de negocio, ubicación, necesidad), pausar automáticamente el bot cuando corresponda y notificar al responsable humano para tomar el control sin perder contexto.
+
+### Principios de ingeniería obligatorios
+- **Persistencia antes del ACK:** ningún evento `POST` de Meta recibe `200 OK` sin haberse validado criptográficamente (HMAC-SHA256) y persistido de forma duradera en `wa_inbox`.
+- **Desacoplamiento recepción ↔ procesamiento:** el webhook solo valida, guarda y responde rápido; un procesador independiente reclama y atiende mensajes de forma concurrente y recuperable.
+- **Separación Inbox / Outbox:** nunca confundir «mensaje recibido» con «respuesta entregada al cliente».
+- **Superficie mínima expuesta:** el editor de n8n jamás se expone a Internet; únicamente las rutas `/webhook/*` y `/webhook-test/*` pasan por el proxy inverso Caddy hacia Cloudflare Tunnel.
+- **Cero secretos en Git o exports:** ninguna credencial, token o secreto de Meta/Supabase/LLM vive en archivos JSON de workflows, código o documentación.
+- **Gobernanza por Gates:** ninguna fase inicia hasta validar con evidencia real el Gate de la fase anterior.
+
+---
+
+## 2. Flujo secuencial del sistema
+
+```text
+Cliente WhatsApp (número autorizado de prueba)
+  │
+  ▼
+Meta WhatsApp Cloud API (Webhook HTTPS POST + header X-Hub-Signature-256)
+  │
+  ▼
+Cloudflare Tunnel (cloudflared → http://127.0.0.1:8080)
+  │
+  ▼
+Caddy Proxy (:80)
+  ├─ /webhook/* y /webhook-test/* ──► reverse_proxy n8n:5678
+  └─ Cualquier otra ruta (/, /rest/*, /settings, /api/*) ──► HTTP 404
+  │
+  ▼
+n8n — Workflow 02 (WhatsApp Inbound)
+  1. Recibe POST con Raw Body activado
+  2. Verifica firma HMAC-SHA256 con META_APP_SECRET (comparación timing-safe)
+     └─ Inválida ──► HTTP 401 (FIN)
+  3. Inserta evento atómicamente en Supabase `wa_inbox` (UNIQUE wamid)
+     ├─ Error BD ──► HTTP 5xx (Meta reintenta sin pérdida de mensaje)
+     └─ Insertado o duplicado ──► HTTP 200 OK a Meta
+  │
+  ▼
+n8n — Workflow 03 (Message Processor — Schedule Trigger)
+  1. Reclama registro pendiente con `FOR UPDATE SKIP LOCKED` → status = `processing`
+     (incluye recuperación de registros atascados en `processing` por reinicios)
+  2. Filtra tipo de evento (texto vs multimedia vs statuses sent/delivered/read)
+  3. Crea/actualiza conversación en `wa_conversations` y revisa `bot_paused_until`
+     └─ Pausado ──► guarda mensaje entrante en `wa_messages`, marca `processed` y NO responde
+  4. Lee últimos 8 turnos cronológicos de `wa_messages` + perfil de lead
+  5. Invoca LLM (Gemini o Groq) con `prompts/business-system-prompt.md` y valida JSON estricto:
+     { reply, needs_human, handover_reason, lead: { name, business, location, need } }
+  6. Registra respuesta en `wa_outbox` (`pending`) y envía 1 burbuja a Meta Graph API
+  7. Actualiza `wa_outbox` (`sent` + `meta_message_id`), guarda turnos en `wa_messages`
+     y marca `wa_inbox.status = 'processed'`
+  │
+  ▼
+n8n — Workflow 04 (Human Handover — si `needs_human === true`)
+  1. Persiste datos del lead en `wa_conversations`
+  2. Fija `bot_paused_until = NOW() + INTERVAL '24 hours'` y `handover_reason`
+  3. Envía notificación estructurada a Cruzmar (Gmail o Telegram)
+  4. Provee mecanismo administrativo para consultar, responder y reactivar el bot
+```
+
+---
+
+## 3. Stack y arquitectura técnica por componente
+
+| Componente | Rol técnico | Restricciones / Seguridad |
+| :--- | :--- | :--- |
+| **Docker Desktop (WSL 2)** | Orquestación local de contenedores (`n8n` + `caddy`) en red interna `wa_internal`. | Puertos enlazados estrictamente a `127.0.0.1`. Imagen de `n8n` fijada a versión estable verificada (no `latest`). |
+| **Caddy (`caddy:2-alpine`)** | Proxy inverso en `127.0.0.1:8080`. | Permite solo `/webhook/*` y `/webhook-test/*`; devuelve `404` a todo lo demás. |
+| **Cloudflare Tunnel (`cloudflared`)** | Exposición HTTPS temporal (`trycloudflare.com`) hacia Caddy (`127.0.0.1:8080`) sin abrir puertos en router. | En producción/evolución se reemplaza por Named Tunnel con hostname fijo. |
+| **n8n (Self-hosted)** | Orquestador de workflows (`01` a `04`) con editor local en `127.0.0.1:5678`. | `N8N_ENCRYPTION_KEY` estable, `NODE_FUNCTION_ALLOW_BUILTIN=crypto`, `N8N_PROXY_HOPS=1`, volumen persistente `n8n_data`. |
+| **Meta WhatsApp Cloud API** | Canal oficial con número de prueba y número personal autorizado como destinatario (sin migrar el número personal). | Validación `GET` (`hub.verify_token` → `hub.challenge`) y validación `POST` (`X-Hub-Signature-256` sobre bytes crudos). |
+| **Supabase (PostgreSQL)** | Fuente de verdad dedicada (`Session Pooler`, puerto `5432`, SSL). | 4 tablas: `wa_conversations`, `wa_inbox` (`UNIQUE wamid`, estados `received/processing/processed/failed/ignored`), `wa_messages` (memoria acotada a 8 turnos) y `wa_outbox` (`pending/sending/sent/failed`). |
+| **Gemini (primario) / Groq (alternativa)** | Motor LLM vía HTTP Request con credenciales seguras y salida JSON validada. | Validación obligatoria de esquema JSON + respuesta de respaldo si el modelo falla; sin datos confidenciales en tiers gratuitos sin revisar términos. |
+
+---
+
+## 4. Estructura esperada del repositorio
+
+```text
+whatsapp-ai-agent-n8n/
+├── docker-compose.yml              # n8n (versión fija) + Caddy en red wa_internal
+├── Caddyfile                       # Whitelist estricta /webhook/* y /webhook-test/*
+├── .env                            # Secretos locales (NUNCA versionado)
+├── .env.example                    # Plantilla de variables sin secretos
+├── .gitignore                      # Bloquea .env, datos locales y temporales
+├── database/
+│   ├── 001_initial_schema.sql      # Tablas wa_conversations, wa_inbox, wa_messages, wa_outbox
+│   ├── 002_indexes.sql             # Índices de cola, historial y conversaciones
+│   └── 003_functions.sql           # Consultas/funciones de reclamo SKIP LOCKED y recuperación
+├── workflows/                      # Exportaciones reales desde n8n (nunca JSON vacíos)
+│   ├── 01-meta-webhook-verification.json
+│   ├── 02-whatsapp-inbound.json
+│   ├── 03-message-processor.json
+│   └── 04-human-handover.json
+├── prompts/
+│   └── business-system-prompt.md   # System Prompt versionado y reglas anti-injection
+├── docs/
+│   ├── ARCHITECTURE_AND_ROADMAP.md # Documento maestro de contexto (este archivo)
+│   ├── ARCHITECTURE.md
+│   ├── INSTALLATION.md
+│   ├── ENVIRONMENT.md
+│   ├── SECURITY.md
+│   ├── TESTING.md
+│   └── OPERATIONS.md
+└── README.md
+```
+
+---
+
+## 5. Roadmap completo de Fases y Gates
+
+| Fase | Qué se construye | Criterio de validación del Gate | Estado |
+| :---: | :--- | :--- | :---: |
+| **0** | Verificación WSL 2/Docker/Git, estructura de carpetas, `.gitignore`, `.env.example`, `.env` con `N8N_ENCRYPTION_KEY` y primer commit. | **GATE 0:** Versiones verificadas, `docker ps` activo, `.env` ignorado y commit inicial limpio (`99d8209`). | `APPROVED` |
+| **1** | Fijar versión estable de n8n, `docker-compose.yml`, `Caddyfile`, levantamiento de contenedores y cuenta owner local. | **GATE 1:** `n8n` y `caddy` en `Up`, editor accesible solo en `http://localhost:5678`, `http://localhost:8080/` y `/rest/settings` devuelven `404`, volumen `n8n_data` persiste tras reinicio. | `IN_PROGRESS` |
+| **2** | Instalación de `cloudflared`, Quick Tunnel hacia `http://localhost:8080`, actualización de `WEBHOOK_URL` y recreación de `n8n`. | **GATE 2:** URL HTTPS pública responde `404` en `/` (editor protegido) y alcanza rutas `/webhook/*` de n8n. | `LOCKED` |
+| **3** | Proyecto dedicado en Supabase, scripts SQL (`wa_conversations`, `wa_inbox`, `wa_messages`, `wa_outbox` + índices) y credencial Postgres SSL en n8n. | **GATE 3:** Consulta de conectividad y verificación de las 4 tablas `wa_*` exitosa desde n8n. | `LOCKED` |
+| **4** | App en Meta for Developers, WhatsApp API Setup, autorización de número personal como destinatario de prueba, `App Secret`, `Verify Token`, `Phone Number ID` y token temporal en `.env`. | **GATE 4:** Credenciales de prueba completas en `.env` y número personal verificado como destinatario sin migrar cuenta personal. | `LOCKED` |
+| **5** | Workflows `01` (GET verification) y `02` (POST con Raw Body, verificación HMAC-SHA256 real en ejecución e inserción atómica en `wa_inbox` antes del `200 OK`). | **GATE 5:** Meta valida callback GET (`200` + `hub.challenge`, `403` si falla); POST rechaza firmas inválidas (`401`), persiste válidos en `wa_inbox` y deduplica `wamid`. | `LOCKED` |
+| **6** | Workflow `03` (Schedule Trigger, reclamo `FOR UPDATE SKIP LOCKED`, recuperación de `processing` atascados, filtro de tipos de evento y lectura de memoria de 8 turnos). | **GATE 6:** Mensajes de texto pasan de `received` → `processing` sin carreras, eventos `statuses` se ignoran y la memoria se aísla por `phone_number`. | `LOCKED` |
+| **7** | API Key de Gemini (o Groq), selección de modelo activo confirmado, `prompts/business-system-prompt.md` y validación estricta del JSON de salida con fallback. | **GATE 7:** El modelo devuelve JSON válido (`reply`, `needs_human`, `handover_reason`, `lead`), no inventa precios y maneja errores sin romper el flujo. | `LOCKED` |
+| **8** | Registro en `wa_outbox`, envío por HTTP Request a Meta Graph API en 1 sola burbuja y actualización transaccional (`sent`, `wa_messages`, `wa_inbox = processed`) con manejo de timeouts. | **GATE 8:** Respuesta real recibida en WhatsApp, `meta_message_id` registrado en `wa_outbox` y control ante errores/timeouts sin envíos duplicados. | `LOCKED` |
+| **9** | Persistencia de leads, activación de `bot_paused_until`, notificación a Cruzmar (Gmail/Telegram), workflow `04` de handover/reactivación y mecanismo de respuesta humana. | **GATE 9:** Al solicitar hablar con Cruzmar o cotizar, el bot pausa 24 h, notifica el lead, ignora mensajes automáticos mientras dura la pausa y puede reactivarse limpiamente. | `LOCKED` |
+| **10** | Batería integral de pruebas: seguridad de webhooks (8 casos), conversación comercial (8 escenarios), persistencia SQL, recuperación ante apagón de Docker y auditoría de secretos/logs. | **GATE 10:** 100 % de pruebas funcionales, de seguridad y de recuperación ejecutadas y verificadas con evidencia real. | `LOCKED` |
+| **11** | Exportación limpia de los 4 workflows JSON (sin secretos) y redacción final de `docs/` + `README.md` documentando arquitectura, pruebas reales y limitaciones conocidas. | **GATE 11:** Repositorio reproducible, libre de secretos y listo para presentarse como caso de estudio técnico. | `LOCKED` |
