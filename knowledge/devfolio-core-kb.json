@@ -1,0 +1,620 @@
+{
+  "source_url": "https://devfolio-core.vercel.app/es",
+  "alternate_urls": {
+    "home_es": "https://devfolio-core.vercel.app/es",
+    "home_en": "https://devfolio-core.vercel.app/en",
+    "projects_es": "https://devfolio-core.vercel.app/es/projects",
+    "projects_en": "https://devfolio-core.vercel.app/en/projects",
+    "sitemap": "https://devfolio-core.vercel.app/sitemap.xml"
+  },
+  "generated_at": "2026-12-09T16:37:00Z",
+  "source_verification": {
+    "live_site_http_status": 200,
+    "deployed_content_branch": "feat/phase-4-real-projects (commit 2c4f41e, deployed on origin/main)",
+    "locales": [
+      "es",
+      "en"
+    ],
+    "default_locale": "es",
+    "built_with": "Next.js 16, React 19, TypeScript, Tailwind CSS v4 y MDX",
+    "visual_identity": "Tema claro/oscuro/sistema con paleta Cobalt y Electric Cyan, transiciones suaves (View Transitions / Motion) y escena arquitectónica 3D interactiva (icosaedro wireframe React Three Fiber en desktop con fallback SVG estático)."
+  },
+  "owner": {
+    "brand_name": "devfolio-core",
+    "site_name": "Cruzmar Sosa",
+    "full_name": "Cruzmar Ramón Sosa Rubí",
+    "role": {
+      "es": "Ingeniero de Software Full Stack",
+      "en": "Full Stack Software Engineer"
+    },
+    "positioning_tag": {
+      "es": "Arquitectura de Software · Soluciones Empresariales",
+      "en": "Software Architecture · Enterprise Solutions"
+    },
+    "location": {
+      "es": "León, Nicaragua · Remoto",
+      "en": "León, Nicaragua · Remote"
+    },
+    "availability": {
+      "es": "Disponible para roles remotos Full Stack",
+      "en": "Available for remote Full Stack roles"
+    },
+    "bio": {
+      "es": "Ingeniero de Software enfocado en diseñar, escalar y llevar productos web full-stack desde los requerimientos de negocio hasta producción (React/Next.js, Node.js/NestJS, Python, APIs REST, bases de datos relacionales, optimización de rendimiento y flujos asistidos por IA).",
+      "en": "Software Engineer focused on designing, scaling, and shipping full-stack web products from business requirements to production (React/Next.js, Node.js/NestJS, Python, REST APIs, relational databases, performance optimization, and AI-assisted workflows)."
+    },
+    "spoken_languages": [
+      {
+        "name": {
+          "es": "Español",
+          "en": "Spanish"
+        },
+        "level": {
+          "es": "Nativo",
+          "en": "Native"
+        }
+      },
+      {
+        "name": {
+          "es": "Inglés",
+          "en": "English"
+        },
+        "level": {
+          "es": "B2 Intermedio Alto",
+          "en": "B2 Upper-Intermediate"
+        }
+      }
+    ],
+    "focus_pillars": [
+      {
+        "title": {
+          "es": "Arquitectura y Soluciones ERP",
+          "en": "Architecture & Enterprise ERP"
+        },
+        "description": {
+          "es": "Diseño modular, trazabilidad y mantenimiento de sistemas empresariales críticos.",
+          "en": "Modular design, traceability, and maintenance for mission-critical business systems."
+        }
+      },
+      {
+        "title": {
+          "es": "Ingeniería Full Stack Web",
+          "en": "Full Stack Web Engineering"
+        },
+        "description": {
+          "es": "Productos web de extremo a extremo con React, Next.js, TypeScript, Node.js, NestJS y Django.",
+          "en": "End-to-end web products with React, Next.js, TypeScript, Node.js, NestJS, and Django."
+        }
+      },
+      {
+        "title": {
+          "es": "APIs REST, SQL y Rendimiento",
+          "en": "REST APIs, SQL & Performance"
+        },
+        "description": {
+          "es": "Modelado relacional en PostgreSQL y SQL Server, documentación Swagger y pruebas con JMeter.",
+          "en": "Relational modeling in PostgreSQL and SQL Server, Swagger docs, and JMeter load testing."
+        }
+      },
+      {
+        "title": {
+          "es": "Flujos Asistidos por IA y Automatización",
+          "en": "AI-Assisted Workflows & Automation"
+        },
+        "description": {
+          "es": "Integración pragmática con Ollama y n8n para acelerar entregables y operaciones.",
+          "en": "Pragmatic integration of Ollama and n8n to streamline delivery and operations."
+        }
+      }
+    ],
+    "contact": {
+      "email": "cruzmarsosa18@gmail.com",
+      "github": "https://github.com/Cruzmar-Sosa",
+      "linkedin": "https://www.linkedin.com/in/cruzmar-ramon-sosa-rubi-012147293/",
+      "cv": {
+        "es_url": "https://devfolio-core.vercel.app/cv/CV-Cruzmar-Sosa-ES.pdf",
+        "en_url": "https://devfolio-core.vercel.app/cv/CV-Cruzmar-Sosa-EN.pdf",
+        "live_status": "http_404_pending_upload",
+        "note": "Los botones de descarga de CV en Español e Inglés están presentes en Navbar, Hero y sección Experiencia, pero los archivos PDF aún no están subidos en public/cv/ y actualmente responden HTTP 404 en producción."
+      },
+      "privacy_note": {
+        "es": "Por privacidad web, el contacto inicial se gestiona por correo electrónico y LinkedIn.",
+        "en": "For web privacy, initial outreach is handled through email and LinkedIn."
+      }
+    }
+  },
+  "sections": [
+    {
+      "id": "navbar",
+      "route": "/es (global en todas las páginas)",
+      "title": {
+        "es": "Navegación principal",
+        "en": "Primary navigation"
+      },
+      "summary": "Cabecera fija con marca 'Cruzmar Sosa', enlaces a Proyectos (/es/projects), Stack (/es#stack), Experiencia (/es#experience) y Contacto (/es#contact), selector de idioma ES/EN, alternador de tema (Claro/Oscuro/Sistema), botón 'Descargar CV' y menú lateral móvil."
+    },
+    {
+      "id": "about",
+      "route": "/es#about",
+      "title": {
+        "es": "Hero y Perfil Técnico",
+        "en": "Hero & Technical Profile"
+      },
+      "summary": "Columna izquierda con badges de disponibilidad y ubicación ('León, Nicaragua · Remoto'), subtítulo de rol + posicionamiento, H1 'Cruzmar Ramón Sosa Rubí', bio profesional y CTAs ('Explorar proyectos', 'Descargar CV', 'Contacto', GitHub y LinkedIn). Columna derecha con tarjeta 'Perfil Técnico' (badge v1.0), visual arquitectónico 3D/SVG de icosaedro Cobalt/Cyan, los 4 pilares de especialidad, idiomas hablados y ubicación."
+    },
+    {
+      "id": "projects",
+      "route": "/es#projects",
+      "title": {
+        "es": "Proyectos destacados",
+        "en": "Featured Projects"
+      },
+      "summary": "Sección 'Portafolio técnico' con enlace 'Ver catálogo completo' hacia /es/projects y la tarjeta principal (flagship) del único proyecto publicado actualmente: EtoursLeon, con captura de portada, badges de estado/fecha/rol, problema resuelto, stack tecnológico y botones 'Leer caso de estudio' y 'GitHub'."
+    },
+    {
+      "id": "stack",
+      "route": "/es#stack",
+      "title": {
+        "es": "Stack tecnológico",
+        "en": "Tech Stack"
+      },
+      "summary": "Sección 'Capacidades técnicas' organizada en 5 tarjetas de dominio (Lenguajes, Frontend, Backend, Bases de Datos, DevOps y Herramientas) diferenciando visualmente entre 'Núcleo principal' (primarias) y 'Complementarias' (soporte)."
+    },
+    {
+      "id": "experience",
+      "route": "/es#experience",
+      "title": {
+        "es": "Experiencia profesional y formación",
+        "en": "Professional Experience & Education"
+      },
+      "summary": "Sección 'Trayectoria' con línea de tiempo vertical que muestra 3 experiencias laborales (TiHouse, Freelance, Nixi) y 1 título universitario (Ingeniería Electrónica y Cibernética en ULSA), seguida de una tarjeta de descarga de 'Currículum vitae bilingüe' (CV Español PDF y CV English PDF)."
+    },
+    {
+      "id": "contact",
+      "route": "/es#contact",
+      "title": {
+        "es": "Iniciar conversación técnica",
+        "en": "Start a Technical Conversation"
+      },
+      "summary": "Sección 'Contacto directo' con tarjeta de correo electrónico (cruzmarsosa18@gmail.com + botón 'Copiar correo'), tarjetas de perfiles (GitHub y LinkedIn), tarjeta de ubicación/disponibilidad con nota de privacidad y formulario 'Enviar un mensaje' (Nombre completo, Correo electrónico, Asunto, Mensaje, botón 'Preparar correo') que abre un borrador mailto: en el cliente de correo del visitante sin enviar datos a un backend."
+    },
+    {
+      "id": "projects-catalog",
+      "route": "/es/projects",
+      "title": {
+        "es": "Proyectos e ingeniería de sistemas",
+        "en": "Projects & Systems Engineering"
+      },
+      "summary": "Archivo filtrable de proyectos con migas de pan ('Inicio > Proyectos'), barra de filtros por tecnología ('Todos' + etiquetas del stack) y tarjetas de casos de estudio. Actualmente contiene 1 proyecto publicado (etours-leon)."
+    },
+    {
+      "id": "project-detail",
+      "route": "/es/projects/etours-leon",
+      "title": {
+        "es": "Caso de estudio: EtoursLeon",
+        "en": "Case Study: EtoursLeon"
+      },
+      "summary": "Página técnica detallada con navegación de regreso, ruta '/projects/etours-leon', badges de estado/fecha/rol, botón 'Ver repositorio en GitHub', imagen de portada, bloque 'Problema resuelto', artículo MDX completo con arquitectura, decisiones técnicas, 4 capturas funcionales adicionales y tarjeta lateral 'Ficha técnica' (Rol, Fecha, Estado, Stack tecnológico y Aspectos clave)."
+    },
+    {
+      "id": "footer",
+      "route": "/es (global en todas las páginas)",
+      "title": {
+        "es": "Pie de página",
+        "en": "Footer"
+      },
+      "summary": "Marca 'Cruzmar Sosa', rol y ubicación, enlaces de navegación (Proyectos, Stack, Experiencia, Contacto), derechos '© 2026 Cruzmar Ramón Sosa Rubí.', nota tecnológica ('Construido con Next.js 16, React 19, TypeScript, Tailwind CSS v4 y MDX.') y enlaces a correo, GitHub y LinkedIn."
+    }
+  ],
+  "projects": [
+    {
+      "slug": "etours-leon",
+      "title": {
+        "es": "EtoursLeon — Plataforma Full-Stack de Alquiler de E-Bikes y Turismo Inteligente",
+        "en": "EtoursLeon — Full-Stack E-Bike Rental & Smart Tourism Platform"
+      },
+      "category": "Micromovilidad eléctrica, alquiler de e-bikes y turismo inteligente (Full-Stack Web + API/WebSockets + App Móvil)",
+      "status": "published",
+      "featured": true,
+      "order": 1,
+      "date": "2026-04",
+      "role": {
+        "es": "Arquitecto de Software y Desarrollador Full Stack",
+        "en": "Software Architect & Full Stack Engineer"
+      },
+      "summary": {
+        "es": "Plataforma integral de micromovilidad eléctrica para León, Nicaragua: panel operativo y explorador web Next.js 16, API/WebSockets NestJS 11 + Prisma 7 y app móvil Expo con telemetría GPS offline-first.",
+        "en": "End-to-end electric micromobility platform for León, Nicaragua: Next.js 16 web operations and tourist explorer, NestJS 11 + Prisma 7 API/WebSocket backend, and Expo mobile app with offline-first GPS telemetry."
+      },
+      "problem": {
+        "es": "Operar una flota turística de bicicletas eléctricas exige evitar reservas duplicadas y cobros inconsistentes bajo concurrencia, curar rutas viales con puntos de interés confiables y sostener el rastreo GPS en tiempo real incluso cuando los dispositivos móviles pierden conectividad o Redis no está disponible.",
+        "en": "Operating a tourist electric bike fleet requires preventing double bookings and settlement drift under concurrency, curating street-accurate routes with points of interest, and sustaining real-time GPS tracking even when mobile clients lose cellular connectivity or Redis is unavailable."
+      },
+      "page_urls": {
+        "es": "https://devfolio-core.vercel.app/es/projects/etours-leon",
+        "en": "https://devfolio-core.vercel.app/en/projects/etours-leon"
+      },
+      "repo_url": "https://github.com/Cruzmar-Sosa/RENTAL_APP",
+      "repo_visibility": "public",
+      "demo_url": null,
+      "stack": [
+        "Next.js 16",
+        "React 19",
+        "TypeScript",
+        "NestJS",
+        "Prisma",
+        "PostgreSQL",
+        "Socket.IO",
+        "Redis",
+        "Leaflet",
+        "Expo",
+        "Supabase Storage"
+      ],
+      "architecture_layers": [
+        {
+          "layer": "Backend API & Realtime (backend/)",
+          "technologies": [
+            "NestJS 11",
+            "Prisma 7 (@prisma/adapter-pg)",
+            "PostgreSQL",
+            "ioredis",
+            "Socket.IO 4.8",
+            "Supabase Storage",
+            "Sharp",
+            "passport-jwt",
+            "bcrypt",
+            "helmet",
+            "@nestjs/throttler",
+            "Jest"
+          ],
+          "responsibilities": "Máquina de estados de reservas (9 estados), bloqueos pesimistas SELECT FOR UPDATE, liquidación financiera ACID idempotente (settlementReference), modelo dual de flota (BikeOperationalStatus vs BikeTechnicalStatus, batería mínima >= 20 %), RBAC granular (8 módulos × 5 acciones), motor geoespacial/optimización 2-opt y gateway WebSocket /tracking."
+        },
+        {
+          "layer": "Web Operativa y Explorador (frontend/)",
+          "technologies": [
+            "Next.js 16 (App Router)",
+            "React 19",
+            "Tailwind CSS v4",
+            "TanStack Query v5",
+            "Zustand v5",
+            "React-Leaflet",
+            "socket.io-client"
+          ],
+          "responsibilities": "Panel administrativo (dashboard, bikes, reservations, payments, routes, stations, tracking, users, permissions), constructor visual de rutas RouteBuilderMap (POI Mode y Route Mode, polilíneas duales, debounce 500 ms + AbortController), explorador turístico (/explore, /catalog) y exportación a Excel (.xlsx) y PDF."
+        },
+        {
+          "layer": "App Móvil Turista / Rider (mobile/)",
+          "technologies": [
+            "Expo 54",
+            "React Native 0.81",
+            "expo-router",
+            "expo-location",
+            "expo-sqlite",
+            "expo-secure-store",
+            "Clean Architecture"
+          ],
+          "responsibilities": "Autenticación con almacenamiento seguro, reservas y viaje activo, TrackingStateMachine (IDLE → ACTIVE → PAUSED → STOPPED), cola offline persistida en SQLite (TelemetryQueue con vaciado en lotes de 20) y AdaptivePolicy que ajusta el muestreo GPS según movimiento y batería."
+        }
+      ],
+      "highlights": [
+        "Transacciones ACID con bloqueo pesimista (SELECT FOR UPDATE) para reservas, check-in por PIN y liquidación financiera idempotente.",
+        "Telemetría GPS en tiempo real vía Socket.IO (/tracking → room fleet_dashboard) con deduplicación por frameId (Redis SET NX EX 60 + unique DB), bloqueo de sesión por bicicleta con ventana de gracia de 5 s, throttling de 1 escritura cada 3 s y fallback automático en memoria (hasta 10.000 claves) cuando Redis no está disponible.",
+        "App móvil Expo con Clean Architecture, cola offline en SQLite y muestreo GPS adaptativo por batería y movimiento.",
+        "Editor interactivo de rutas y POIs en Leaflet con cascada OpenRouteService → OSRM público → línea recta y optimización Nearest Neighbor + búsqueda local 2-opt sobre matriz Haversine (<= 50 POIs).",
+        "Seguridad JWT + Helmet + Throttler, RBAC granular de 8 módulos (BIKES, USERS, STATIONS, RESERVATIONS, SETTINGS, TRACKING, PAYMENTS, ROUTES) × 5 acciones (PAGE, CREATE, READ, UPDATE, DELETE), medios procesados con Sharp en Supabase Storage y suites Jest de integración/recuperación de telemetría."
+      ],
+      "documented_future_roadmap_not_implemented": [
+        "Pasarelas de pago externas en producción",
+        "Integración de hardware de candados inteligentes IoT (BLE/MQTT)",
+        "Almacenamiento dedicado de series temporales de telemetría en TimescaleDB"
+      ],
+      "media": [
+        {
+          "role": "cover",
+          "path": "/images/projects/etours-leon/cover.webp",
+          "url": "https://devfolio-core.vercel.app/images/projects/etours-leon/cover.webp",
+          "http_status": 200,
+          "alt_es": "Panel de monitoreo en tiempo real de EtoursLeon con mapa Leaflet de León, conexión Socket.IO activa y rutas turísticas sugeridas",
+          "alt_en": "EtoursLeon real-time fleet tracking console displaying the León Leaflet map, active Socket.IO connection indicator, and suggested tourist routes",
+          "caption_es": "Portada del caso de estudio: tablero de rastreo de flota en tiempo real sobre mapa Leaflet de León."
+        },
+        {
+          "role": "gallery",
+          "module": "Explorador turístico interactivo (/explore)",
+          "path": "/images/projects/etours-leon/explore-map.webp",
+          "url": "https://devfolio-core.vercel.app/images/projects/etours-leon/explore-map.webp",
+          "http_status": 200,
+          "alt_es": "Explorador turístico Explora León con filtros de dificultad y distancia, detalle de ruta y mapa Leaflet con marcadores de puntos de interés",
+          "alt_en": "Explora León tourist route explorer showing difficulty and distance filters, route summary, ordered POIs, and zoomed Leaflet map",
+          "caption_es": "Explora León (/explore): filtrado interactivo de rutas, listado de POIs ordenados y polilínea ciclista sobre OpenStreetMap."
+        },
+        {
+          "role": "gallery",
+          "module": "Constructor visual de rutas (/routes)",
+          "path": "/images/projects/etours-leon/route-builder.webp",
+          "url": "https://devfolio-core.vercel.app/images/projects/etours-leon/route-builder.webp",
+          "http_status": 200,
+          "alt_es": "Constructor interactivo de rutas RouteBuilderMap mostrando trazo vial OSRM, marcadores de inicio y fin, y gestor lateral de puntos de interés",
+          "alt_en": "RouteBuilderMap interactive modal showing OSRM cycling route, start and end markers, and inline POI list with coordinates",
+          "caption_es": "RouteBuilderMap (/routes): trazado vial resuelto con OSRM, marcadores de inicio/fin, modo POI/Ruta y reordenamiento de paradas."
+        },
+        {
+          "role": "gallery",
+          "module": "Catálogo administrativo de rutas (/routes)",
+          "path": "/images/projects/etours-leon/routes-pois.webp",
+          "url": "https://devfolio-core.vercel.app/images/projects/etours-leon/routes-pois.webp",
+          "http_status": 200,
+          "alt_es": "Catálogo de gestión de rutas turísticas con códigos de negocio, indicadores de visibilidad, conteo de POIs y exportación",
+          "alt_en": "Routes Management admin catalog showing business route codes, visibility toggles, POI counters, and Excel/PDF export controls",
+          "caption_es": "Gestión de Rutas (/routes): catálogo administrativo con visibilidad pública, dificultad, conteo de POIs y exportación a Excel y PDF."
+        },
+        {
+          "role": "gallery",
+          "module": "Gestión de flota y medios en nube (/bikes)",
+          "path": "/images/projects/etours-leon/fleet-management.webp",
+          "url": "https://devfolio-core.vercel.app/images/projects/etours-leon/fleet-management.webp",
+          "http_status": 200,
+          "alt_es": "Tabla operativa Fleet Management con fotografías reales de bicicletas eléctricas desde Supabase Storage, estado disponible o mantenimiento y nivel de batería",
+          "alt_en": "Fleet Management data table displaying real e-bike photos from Supabase Storage, operational and maintenance badges, and battery progress bars",
+          "caption_es": "Fleet Management (/bikes): inventario de flota con miniaturas en Supabase Storage, semáforo de batería, estado operativo y filtros."
+        }
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "id": "languages",
+      "label": {
+        "es": "Lenguajes",
+        "en": "Languages"
+      },
+      "description": {
+        "es": "Lenguajes utilizados en producción para desarrollo full-stack, sistemas empresariales, automatización y consultas de datos.",
+        "en": "Production languages for full-stack engineering, enterprise systems, automation, and data querying."
+      },
+      "primary": [
+        "TypeScript",
+        "JavaScript (ES6+)",
+        "Python",
+        "SQL"
+      ],
+      "supporting": [
+        "PHP",
+        "C#",
+        "HTML5",
+        "CSS3"
+      ]
+    },
+    {
+      "id": "frontend",
+      "label": {
+        "es": "Frontend",
+        "en": "Frontend"
+      },
+      "description": {
+        "es": "Interfaces web modernas, responsivas y mantenibles orientadas a rendimiento y experiencia de usuario.",
+        "en": "Modern, responsive, and maintainable web interfaces focused on performance and user experience."
+      },
+      "primary": [
+        "React",
+        "Next.js",
+        "Tailwind CSS"
+      ],
+      "supporting": [
+        "Styled Components"
+      ]
+    },
+    {
+      "id": "backend",
+      "label": {
+        "es": "Backend",
+        "en": "Backend"
+      },
+      "description": {
+        "es": "Arquitectura de APIs REST, autenticación segura, control de acceso por roles y documentación técnica.",
+        "en": "REST API architecture, secure authentication, role-based access control, and technical API documentation."
+      },
+      "primary": [
+        "Node.js",
+        "NestJS",
+        "Django",
+        "REST APIs"
+      ],
+      "supporting": [
+        "FastAPI",
+        ".NET",
+        "JWT",
+        "RBAC",
+        "Swagger"
+      ]
+    },
+    {
+      "id": "databases",
+      "label": {
+        "es": "Bases de Datos",
+        "en": "Databases"
+      },
+      "description": {
+        "es": "Modelado relacional, optimización de consultas SQL y persistencia de datos en entornos empresariales.",
+        "en": "Relational data modeling, SQL query optimization, and data persistence in business environments."
+      },
+      "primary": [
+        "PostgreSQL",
+        "SQL Server"
+      ],
+      "supporting": [
+        "MariaDB",
+        "MySQL",
+        "Prisma ORM"
+      ]
+    },
+    {
+      "id": "devops-tools",
+      "label": {
+        "es": "DevOps y Herramientas",
+        "en": "DevOps & Tools"
+      },
+      "description": {
+        "es": "Despliegue en la nube, control de versiones, pruebas de carga, automatización y flujos de trabajo asistidos por IA.",
+        "en": "Cloud deployment, version control, load testing, workflow automation, and AI-assisted engineering workflows."
+      },
+      "primary": [
+        "Vercel",
+        "Git",
+        "GitHub"
+      ],
+      "supporting": [
+        "Render",
+        "Supabase",
+        "Cloudflare",
+        "JMeter",
+        "n8n",
+        "Linux",
+        "Postman",
+        "Ollama / AI-Assisted Workflows"
+      ]
+    }
+  ],
+  "experience": [
+    {
+      "id": "tihouse-fullstack",
+      "role": {
+        "es": "Ingeniero de Software Full Stack",
+        "en": "Full Stack Software Engineer"
+      },
+      "organization": "TiHouse",
+      "location": {
+        "es": "León, Nicaragua",
+        "en": "León, Nicaragua"
+      },
+      "start_date": "2024-08",
+      "end_date": null,
+      "is_current": true,
+      "summary": {
+        "es": "Desarrollo y mantenimiento evolutivo de soluciones ERP empresariales para operaciones de agro, ganadería, avicultura, logística, control de acceso y minería.",
+        "en": "Development and ongoing maintenance of enterprise ERP solutions supporting agriculture, livestock, poultry, logistics, access control, and mining operations."
+      },
+      "highlights": [
+        "Implementación y soporte de módulos ERP críticos adaptados a procesos operativos de múltiples industrias (agro, ganadería, avicultura, logística, control de acceso y minería).",
+        "Optimización de endpoints de API y consultas complejas en SQL Server para mejorar tiempos de respuesta y estabilidad en producción.",
+        "Ejecución de pruebas de carga, diagnóstico de cuellos de botella y debugging sistemático con Apache JMeter.",
+        "Automatización de integraciones y flujos operativos mediante n8n, Python, C#/.NET y control de versiones colaborativo en GitHub."
+      ],
+      "stack": [
+        "PHP",
+        "SQL Server",
+        "JavaScript",
+        "Python",
+        "C# / .NET",
+        "GitHub",
+        "n8n",
+        "JMeter"
+      ]
+    },
+    {
+      "id": "freelance-fullstack",
+      "role": {
+        "es": "Desarrollador Full Stack (Freelance)",
+        "en": "Full Stack Developer (Freelance)"
+      },
+      "organization": "Freelance",
+      "location": {
+        "es": "León, Nicaragua · Remoto",
+        "en": "León, Nicaragua · Remote"
+      },
+      "start_date": "2024-03",
+      "end_date": null,
+      "is_current": true,
+      "summary": {
+        "es": "Diseño y entrega de aplicaciones web end-to-end para clientes de negocio, desde el levantamiento de requerimientos hasta el despliegue de MVPs escalables.",
+        "en": "End-to-end design and delivery of business web applications, spanning requirements gathering through scalable MVP deployment."
+      },
+      "highlights": [
+        "Construcción de interfaces web responsivas y modulares con React, TypeScript y Tailwind CSS.",
+        "Diseño e implementación de APIs REST con Django y Node.js respaldadas por documentación interactiva en Swagger.",
+        "Modelado relacional y optimización de consultas en PostgreSQL para respaldar flujos de negocio en crecimiento.",
+        "Desarrollo de MVPs escalables con autenticación segura y control de acceso basado en roles (RBAC)."
+      ],
+      "stack": [
+        "React",
+        "TypeScript",
+        "Tailwind CSS",
+        "Node.js",
+        "Django",
+        "PostgreSQL",
+        "Swagger",
+        "RBAC"
+      ]
+    },
+    {
+      "id": "nixi-telegram-bot",
+      "role": {
+        "es": "Desarrollador Full Stack Freelance",
+        "en": "Full Stack Developer Freelance"
+      },
+      "organization": "Nixi \"Your Adventure Companion\"",
+      "location": {
+        "es": "Remoto",
+        "en": "Remote"
+      },
+      "start_date": "2023-05",
+      "end_date": "2023-08",
+      "is_current": false,
+      "summary": {
+        "es": "Desarrollo de un chatbot de Telegram impulsado por IA para asistencia turística en tiempo real.",
+        "en": "Development of an AI-powered Telegram chatbot delivering real-time tourism assistance."
+      },
+      "highlights": [
+        "Integración de flujos conversacionales asistidos por IA directamente sobre Telegram Bot API.",
+        "Persistencia de consultas y datos turísticos en MySQL para ofrecer respuestas ágiles y contextuales en tiempo real."
+      ],
+      "stack": [
+        "Python",
+        "Telegram Bot API",
+        "MySQL",
+        "AI Chatbot"
+      ]
+    }
+  ],
+  "education": [
+    {
+      "id": "ulsa-electronic-cybernetic-engineering",
+      "degree": {
+        "es": "Ingeniería Electrónica y Cibernética",
+        "en": "Electronic and Cybernetic Engineering"
+      },
+      "institution": "Universidad Tecnológica La Salle (ULSA)",
+      "location": {
+        "es": "León, Nicaragua",
+        "en": "León, Nicaragua"
+      },
+      "start_date": "2020-01",
+      "end_date": "2024-05",
+      "summary": {
+        "es": "Formación en ingeniería orientada a sistemas cibernéticos, desarrollo de software, arquitectura de datos y electrónica aplicada.",
+        "en": "Engineering degree focused on cybernetic systems, software development, data architecture, and applied electronics."
+      },
+      "highlights": [
+        "Base sólida en programación, arquitectura de sistemas, bases de datos y resolución estructurada de problemas de ingeniería."
+      ],
+      "stack": [
+        "Software Engineering",
+        "Cybernetics",
+        "Databases",
+        "Systems Design"
+      ]
+    }
+  ],
+  "explicit_boundaries": [
+    "No hay tarifas, precios por hora, paquetes comerciales ni tiempos estimados de entrega publicados en devfolio-core.vercel.app.",
+    "No existe número telefónico ni enlace de WhatsApp publicado en el sitio web (se omite deliberadamente por privacidad; el contacto oficial en la web es únicamente por correo cruzmarsosa18@gmail.com y LinkedIn).",
+    "No existe una sección publicada de certificaciones, premios, testimonios de clientes, blog ni página separada de 'Servicios' (los servicios/especialidades se resumen en los 4 pilares del Hero y en la sección Contacto).",
+    "Actualmente hay exactamente 1 proyecto publicado en el sitio web desplegado: EtoursLeon (/es/projects/etours-leon). Otros nombres como MinaMarcación, Rent_App o Inventory Management System NO están publicados como proyectos ni tienen página en la web; el fixture sample-architecture fue eliminado y devuelve HTTP 404.",
+    "EtoursLeon tiene repositorio público en GitHub (https://github.com/Cruzmar-Sosa/RENTAL_APP) y 5 capturas WebP reales, pero NO tiene URL de demo en vivo publicada.",
+    "Dentro de EtoursLeon, las pasarelas de pago externas en producción, candados IoT BLE/MQTT y almacenamiento TimescaleDB están documentados explícitamente como hoja de ruta futura y NO como funcionalidades ya implementadas.",
+    "Los enlaces de descarga del CV (/cv/CV-Cruzmar-Sosa-ES.pdf y /cv/CV-Cruzmar-Sosa-EN.pdf) existen en la interfaz del sitio, pero actualmente los archivos PDF no están alojados y responden HTTP 404.",
+    "El formulario de Contacto en la web no envía datos a un servidor; valida en cliente y abre un correo prellenado vía mailto: hacia cruzmarsosa18@gmail.com.",
+    "Las únicas redes sociales/perfiles enlazados en la web son GitHub y LinkedIn (no hay enlaces a X/Twitter, Instagram, Facebook, YouTube, TikTok ni Discord).",
+    "No hay foto personal/retrato del autor en el portafolio; el bloque visual del Hero es un modelo geométrico 3D/SVG de arquitectura."
+  ]
+}
