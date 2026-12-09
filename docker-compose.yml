@@ -23,6 +23,8 @@ services:
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
       - META_APP_SECRET=${META_APP_SECRET}
       - META_VERIFY_TOKEN=${META_VERIFY_TOKEN}
+      - META_PHONE_NUMBER_ID=${META_PHONE_NUMBER_ID}
+      - META_GRAPH_API_VERSION=${META_GRAPH_API_VERSION}
     volumes:
       - n8n_data:/home/node/.n8n
     networks:

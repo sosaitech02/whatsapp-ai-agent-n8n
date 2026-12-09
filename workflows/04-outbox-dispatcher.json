@@ -1,0 +1,322 @@
+{
+  "id": "GNgYBZTqHk3gqadP",
+  "name": "04 - Outbox Dispatcher",
+  "description": "Polls wa_outbox every 15s using FOR UPDATE SKIP LOCKED with 3-min lease recovery, dispatches WhatsApp messages via Meta Graph API (httpBearerAuth), records meta_message_id, and handles 4xx/5xx error classification with exponential backoff and DLQ.",
+  "active": true,
+  "nodes": [
+    {
+      "id": "978b7a6d-1574-4f9e-a2c7-91dc41c9c616",
+      "name": "Schedule Every 15s",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d134fbc0-29c3-479a-b44f-79a7d48b978d",
+      "name": "Claim Outbox Batch",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH dead_lettered AS (\n  UPDATE wa_outbox\n  SET\n    status = 'failed',\n    last_error = COALESCE(last_error, 'Lease expired after max attempts')\n  WHERE status = 'sending'\n    AND meta_message_id IS NULL\n    AND attempts >= 5\n    AND next_attempt_at <= NOW()\n  RETURNING id\n),\nclaimed AS (\n  SELECT id\n  FROM wa_outbox\n  WHERE (\n      status = 'pending'\n      AND next_attempt_at <= NOW()\n    )\n    OR (\n      status = 'sending'\n      AND meta_message_id IS NULL\n      AND attempts < 5\n      AND next_attempt_at <= NOW()\n    )\n  ORDER BY created_at ASC, id ASC\n  FOR UPDATE SKIP LOCKED\n  LIMIT 5\n)\nUPDATE wa_outbox AS o\nSET\n  status = 'sending',\n  attempts = o.attempts + 1,\n  next_attempt_at = NOW() + INTERVAL '3 minutes'\nFROM claimed\nWHERE o.id = claimed.id\nRETURNING\n  o.id,\n  o.wamid_inbound,\n  o.phone_number,\n  o.message_text,\n  o.attempts;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      }
+    },
+    {
+      "id": "1a78d89c-33cd-4694-9556-2be2fc0aa83a",
+      "name": "Prepare Meta Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        416
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const item = $input.first().json;\nconst to = String(item.phone_number ?? '').replace(/^\\+/, '').trim();\nconst bodyText = String(item.message_text ?? '').trim().slice(0, 4096);\n\nif (!to || !bodyText) {\n  throw new Error('INVALID_OUTBOX_PAYLOAD: phone_number and message_text are required');\n}\n\nconst metaPayload = {\n  messaging_product: 'whatsapp',\n  recipient_type: 'individual',\n  to,\n  type: 'text',\n  text: {\n    preview_url: false,\n    body: bodyText,\n  },\n};\n\nreturn [{\n  json: {\n    id: item.id,\n    wamid_inbound: item.wamid_inbound,\n    attempts: Number(item.attempts ?? 1),\n    phone_number: to,\n    metaPayload,\n  },\n  pairedItem: { item: 0 },\n}];"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1e78f1e0-9c71-44df-af6e-3ff23587a7dc",
+      "name": "Send WhatsApp Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        176
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $env.META_GRAPH_API_VERSION }}/{{ $env.META_PHONE_NUMBER_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($(\"Prepare Meta Payload\").last().json.metaPayload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "HQvtrD5kOZ3esCMN",
+          "name": "Meta WhatsApp Cloud API"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "987f1918-37c2-4a62-8fff-f24828c3b61d",
+      "name": "Mark Outbox Sent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        944,
+        128
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE wa_outbox\nSET\n  status = 'sent',\n  meta_message_id = NULLIF($2::text, ''),\n  sent_at = NOW(),\n  last_error = NULL\nWHERE id = $1::bigint\nRETURNING id, status, meta_message_id, sent_at;",
+        "options": {
+          "queryReplacement": "={{ [$(\"Prepare Meta Payload\").last().json.id, String($(\"Send WhatsApp Message\").last().json.messages?.[0]?.id ?? \"\")] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "ee4a876f-5cf1-436b-b08f-b23424a5dbd5",
+      "name": "Loop Over Outbox",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1616,
+        304
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "389b36a5-0a5f-4545-9962-b5e569d57be6",
+      "name": "Classify Outbox Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        304
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const item = $input.first()?.json || {};\nconst loopItem = $('Loop Over Outbox').last()?.json || {};\nconst outboxId = loopItem.id;\nconst attempts = Number(loopItem.attempts ?? 1);\n\nconst errObj = (item.error && typeof item.error === 'object') ? item.error : item;\nconst rawStatus =\n  errObj.httpCode ??\n  errObj.statusCode ??\n  errObj.status ??\n  item.httpCode ??\n  item.statusCode ??\n  item.status ??\n  null;\nconst parsedStatus = rawStatus !== null && rawStatus !== '' && !Number.isNaN(Number(rawStatus))\n  ? Number(rawStatus)\n  : null;\n\nlet metaErr = errObj.cause?.error || errObj.response?.body?.error || errObj.body?.error || null;\nif (!metaErr && typeof errObj.description === 'string') {\n  try {\n    const parsedDesc = JSON.parse(errObj.description);\n    if (parsedDesc && parsedDesc.error) metaErr = parsedDesc.error;\n  } catch (e) {}\n}\n\nconst parts = [];\nif (parsedStatus !== null) parts.push(`HTTP ${parsedStatus}`);\nif (metaErr && typeof metaErr === 'object') {\n  if (metaErr.code !== undefined) parts.push(`code=${metaErr.code}`);\n  if (metaErr.error_subcode !== undefined) parts.push(`subcode=${metaErr.error_subcode}`);\n  if (metaErr.message) parts.push(String(metaErr.message));\n} else {\n  const msg = errObj.message || (typeof item.error === 'string' ? item.error : '') || 'Unknown dispatch error';\n  parts.push(String(msg));\n  if (errObj.description && typeof errObj.description === 'string') {\n    parts.push(errObj.description);\n  }\n}\n\nconst lastError = parts\n  .join(' | ')\n  .replace(/Bearer\\s+[A-Za-z0-9._\\-]+/gi, 'Bearer [REDACTED]')\n  .slice(0, 500);\n\nconst isInvalidPayload = lastError.includes('INVALID_OUTBOX_PAYLOAD');\nconst isRetryable = !isInvalidPayload && (parsedStatus === null || parsedStatus === 429 || parsedStatus >= 500);\nconst isPermanent = !isRetryable || attempts >= 5;\n\nreturn [{\n  json: {\n    outbox_id: outboxId,\n    attempts,\n    http_status: parsedStatus,\n    is_retryable: isRetryable,\n    is_permanent: isPermanent,\n    last_error: lastError,\n  },\n  pairedItem: { item: 0 },\n}];"
+      }
+    },
+    {
+      "id": "f32d0f4c-162c-464c-808a-e7acb770cda5",
+      "name": "Handle Outbox Failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1392,
+        304
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE wa_outbox\nSET\n  status = CASE WHEN $3::boolean OR attempts >= 5 THEN 'failed' ELSE 'pending' END,\n  last_error = $2::text,\n  next_attempt_at = CASE\n    WHEN $3::boolean OR attempts >= 5 THEN next_attempt_at\n    ELSE NOW() + (POWER(2, LEAST(attempts, 10)) * INTERVAL '15 seconds')\n  END\nWHERE id = $1::bigint\nRETURNING id, status, attempts, next_attempt_at, last_error;",
+        "options": {
+          "queryReplacement": "={{ [$(\"Classify Outbox Error\").last().json.outbox_id, $(\"Classify Outbox Error\").last().json.last_error, $(\"Classify Outbox Error\").last().json.is_permanent] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Schedule Every 15s": {
+      "main": [
+        [
+          {
+            "node": "Claim Outbox Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Outbox Batch": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Outbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Meta Payload": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Outbox Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp Message": {
+      "main": [
+        [
+          {
+            "node": "Mark Outbox Sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Outbox Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Outbox Sent": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Outbox",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Outbox Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Outbox": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Prepare Meta Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Outbox Error": {
+      "main": [
+        [
+          {
+            "node": "Handle Outbox Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Outbox Failure": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Outbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": {
+    "node:Schedule Every 15s": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
+  "nodeGroups": [
+    {
+      "id": "0f24faff-5588-4d8b-ba59-2a10403ea834",
+      "name": "Per-Item Outbox Dispatch",
+      "nodeIds": [
+        "ee4a876f-5cf1-436b-b08f-b23424a5dbd5",
+        "1a78d89c-33cd-4694-9556-2be2fc0aa83a",
+        "1e78f1e0-9c71-44df-af6e-3ff23587a7dc",
+        "987f1918-37c2-4a62-8fff-f24828c3b61d",
+        "389b36a5-0a5f-4545-9962-b5e569d57be6",
+        "f32d0f4c-162c-464c-808a-e7acb770cda5"
+      ],
+      "description": "Dispatches claimed wa_outbox rows to Meta Graph API one-by-one, saves meta_message_id on success, or classifies 4xx/5xx errors with backoff."
+    }
+  ],
+  "pinData": null,
+  "tags": [],
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "versionId": "bc0023ee-6c02-4c81-8049-c88c64f9e708"
+}
