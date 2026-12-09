@@ -35,15 +35,16 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH dead_lettered AS (\n  UPDATE wa_outbox\n  SET\n    status = 'failed',\n    last_error = COALESCE(last_error, 'Lease expired after max attempts')\n  WHERE status = 'sending'\n    AND meta_message_id IS NULL\n    AND attempts >= 5\n    AND next_attempt_at <= NOW()\n  RETURNING id\n),\nclaimed AS (\n  SELECT id\n  FROM wa_outbox\n  WHERE (\n      status = 'pending'\n      AND next_attempt_at <= NOW()\n    )\n    OR (\n      status = 'sending'\n      AND meta_message_id IS NULL\n      AND attempts < 5\n      AND next_attempt_at <= NOW()\n    )\n  ORDER BY created_at ASC, id ASC\n  FOR UPDATE SKIP LOCKED\n  LIMIT 5\n)\nUPDATE wa_outbox AS o\nSET\n  status = 'sending',\n  attempts = o.attempts + 1,\n  next_attempt_at = NOW() + INTERVAL '3 minutes'\nFROM claimed\nWHERE o.id = claimed.id\nRETURNING\n  o.id,\n  o.wamid_inbound,\n  o.phone_number,\n  o.message_text,\n  o.attempts;",
-        "options": {}
+        "options": {},
+        "query": "WITH dead_letter_candidates AS (\n  SELECT id\n  FROM wa_outbox\n  WHERE status = 'sending'\n    AND meta_message_id IS NULL\n    AND attempts >= 5\n    AND next_attempt_at <= NOW()\n  FOR UPDATE SKIP LOCKED\n),\ndead_lettered AS (\n  UPDATE wa_outbox AS d\n  SET\n    status = 'failed',\n    last_error = COALESCE(d.last_error, 'Lease expired after max attempts')\n  FROM dead_letter_candidates\n  WHERE d.id = dead_letter_candidates.id\n  RETURNING d.id\n),\nclaimed AS (\n  SELECT id\n  FROM wa_outbox\n  WHERE (\n      status = 'pending'\n      AND next_attempt_at <= NOW()\n    )\n    OR (\n      status = 'sending'\n      AND meta_message_id IS NULL\n      AND attempts < 5\n      AND next_attempt_at <= NOW()\n    )\n  ORDER BY created_at ASC, id ASC\n  FOR UPDATE SKIP LOCKED\n  LIMIT 5\n),\nupdated AS (\n  UPDATE wa_outbox AS o\n  SET\n    status = 'sending',\n    attempts = o.attempts + 1,\n    next_attempt_at = NOW() + INTERVAL '3 minutes'\n  FROM claimed\n  WHERE o.id = claimed.id\n  RETURNING\n    o.id,\n    o.wamid_inbound,\n    o.phone_number,\n    o.message_text,\n    o.attempts\n)\nSELECT * FROM updated;"
       },
       "credentials": {
         "postgres": {
           "id": "CEnrjr0W4CSbktvP",
           "name": "Supabase Postgres - WA Agent"
         }
-      }
+      },
+      "alwaysOutputData": false
     },
     {
       "id": "1a78d89c-33cd-4694-9556-2be2fc0aa83a",
@@ -169,6 +170,41 @@
       },
       "alwaysOutputData": true,
       "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d5371ac1-3bff-4c15-ba94-5deba51247d4",
+      "name": "Has Valid Outbox Item?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "has-valid-outbox-id-cond",
+              "leftValue": "={{ $json.id !== undefined && $json.id !== null && /^\\d+$/.test(String($json.id).trim()) && String($json.phone_number ?? \"\").trim().length > 0 && String($json.message_text ?? \"\").trim().length > 0 }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          }
+        },
+        "options": {}
+      },
+      "notes": "Explicit gate blocking empty/synthetic Postgres {success:true} items when wa_outbox has 0 rows."
     }
   ],
   "connections": {
@@ -177,17 +213,6 @@
         [
           {
             "node": "Claim Outbox Batch",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Claim Outbox Batch": {
-      "main": [
-        [
-          {
-            "node": "Loop Over Outbox",
             "type": "main",
             "index": 0
           }
@@ -281,6 +306,28 @@
           }
         ]
       ]
+    },
+    "Claim Outbox Batch": {
+      "main": [
+        [
+          {
+            "node": "Has Valid Outbox Item?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Valid Outbox Item?": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Outbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -318,5 +365,5 @@
     "aiBuilderAssisted": true,
     "builderVariant": "mcp"
   },
-  "versionId": "bc0023ee-6c02-4c81-8049-c88c64f9e708"
+  "versionId": "675d767d-aa2a-4447-a07e-75a9c4ffb2c6"
 }

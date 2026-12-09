@@ -1,0 +1,389 @@
+{
+  "id": "96lb7jCXMxLFaYQp",
+  "name": "05 - Handover Email Notifier",
+  "description": "Polls wa_handover_alerts every 30s (SKIP LOCKED), builds HTML-escaped formal Gmail handover notifications with recent transcript, and handles retries/DLQ.",
+  "active": true,
+  "nodes": [
+    {
+      "id": "b3e60e82-ea47-4188-b159-894fbc6f4411",
+      "name": "Schedule Every 30s",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "db0e0fa4-bd49-4ce2-bc8a-e0bfbeda2740",
+      "name": "Claim Handover Alerts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {},
+        "query": "WITH dead_letter_candidates AS (\n  SELECT id\n  FROM wa_handover_alerts\n  WHERE status = 'sending'\n    AND attempts >= 5\n    AND next_attempt_at <= NOW()\n  FOR UPDATE SKIP LOCKED\n),\ndead_lettered AS (\n  UPDATE wa_handover_alerts AS d\n  SET\n    status = 'failed',\n    last_error = COALESCE(d.last_error, 'Lease expired after max attempts')\n  FROM dead_letter_candidates\n  WHERE d.id = dead_letter_candidates.id\n  RETURNING d.id\n),\nclaimed AS (\n  SELECT id\n  FROM wa_handover_alerts\n  WHERE (\n      status = 'pending'\n      AND next_attempt_at <= NOW()\n    )\n    OR (\n      status = 'sending'\n      AND attempts < 5\n      AND next_attempt_at <= NOW()\n    )\n  ORDER BY created_at ASC, id ASC\n  FOR UPDATE SKIP LOCKED\n  LIMIT 5\n),\nupdated AS (\n  UPDATE wa_handover_alerts AS a\n  SET\n    status = 'sending',\n    attempts = a.attempts + 1,\n    next_attempt_at = NOW() + INTERVAL '3 minutes'\n  FROM claimed\n  WHERE a.id = claimed.id\n  RETURNING\n    a.id AS id,\n    a.id AS alert_id,\n    a.conversation_id,\n    a.wamid_inbound,\n    a.phone_number,\n    a.contact_name,\n    a.handover_reason,\n    a.last_user_message,\n    a.assistant_reply,\n    a.attempts,\n    a.created_at\n)\nSELECT * FROM updated;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "notes": "Atomically claims up to 5 pending or lease-expired alerts using FOR UPDATE SKIP LOCKED; dead-letters expired attempts >= 5.",
+      "alwaysOutputData": false
+    },
+    {
+      "id": "46314c5c-3c46-452a-9cdb-353f8791d33f",
+      "name": "Load Recent Transcript",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        496,
+        544
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$(\"Loop Over Alerts\").last().json.conversation_id] }}"
+        },
+        "query": "WITH recent_msgs AS (\n  SELECT id, role, content, created_at\n  FROM wa_messages\n  WHERE conversation_id = $1::uuid\n  ORDER BY created_at DESC, id DESC\n  LIMIT 6\n)\nSELECT\n  $1::uuid AS conversation_id,\n  COALESCE(\n    jsonb_agg(\n      jsonb_build_object(\n        'role', role,\n        'content', content,\n        'created_at', created_at,\n        'created_at_cst', TO_CHAR(created_at AT TIME ZONE 'America/Managua', 'YYYY-MM-DD HH24:MI') || ' CST'\n      )\n      ORDER BY created_at ASC, id ASC\n    ),\n    '[]'::jsonb\n  ) AS transcript_json\nFROM recent_msgs;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "28f90664-522d-4718-8b1e-00cd9b930427",
+      "name": "Loop Over Alerts",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1616,
+        368
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "627b592c-0a01-468f-a49c-94ea1a4ec1a7",
+      "name": "Build Formal Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        256
+      ],
+      "parameters": {
+        "jsCode": "const alert = $('Loop Over Alerts').last()?.json || {};\nconst alertId = String(alert.id ?? alert.alert_id ?? '').trim();\nconst rawConversationId = String(alert.conversation_id ?? '').trim();\nconst rawWamid = String(alert.wamid_inbound ?? '').trim();\nconst rawPhone = String(alert.phone_number ?? '').trim();\n\n// Strict Layer-2 Defense-in-Depth: NEVER build or send an email if core alert fields are missing\nif (!/^\\d+$/.test(alertId) || !rawConversationId || !rawWamid || !rawPhone) {\n  return [];\n}\n\nconst transcriptRow = $('Load Recent Transcript').last()?.json || {};\nconst transcript = Array.isArray(transcriptRow.transcript_json) ? transcriptRow.transcript_json : [];\n\nconst toEmail = String($env.HANDOVER_ALERT_EMAIL ?? '').trim();\nif (!toEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(toEmail)) {\n  throw new Error('MISSING_HANDOVER_ALERT_EMAIL: $env.HANDOVER_ALERT_EMAIL is empty or invalid');\n}\n\nconst escapeHtml = (val) =>\n  String(val ?? '')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;')\n    .replace(/'/g, '&#39;');\n\nconst nl2brEscaped = (val) => escapeHtml(val).replace(/\\r\\n|\\r|\\n/g, '<br>');\n\nconst sanitizeHeader = (val) =>\n  String(val ?? '')\n    .replace(/[\\r\\n\\t\\u0000-\\u001F\\u007F]+/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n\nconst formatManaguaDate = (iso) => {\n  const dt = iso ? new Date(iso) : new Date();\n  if (Number.isNaN(dt.getTime())) return 'Fecha no disponible';\n  try {\n    const fmt = new Intl.DateTimeFormat('es-NI', {\n      timeZone: 'America/Managua',\n      year: 'numeric',\n      month: '2-digit',\n      day: '2-digit',\n      hour: '2-digit',\n      minute: '2-digit',\n      hour12: true,\n    });\n    return `${fmt.format(dt)} (CST América/Managua)`;\n  } catch {\n    const cst = new Date(dt.getTime() - 6 * 60 * 60 * 1000);\n    return `${cst.toISOString().replace('T', ' ').slice(0, 16)} (CST América/Managua)`;\n  }\n};\n\nconst rawContactName = String(alert.contact_name ?? '').trim();\nconst rawReason = String(alert.handover_reason ?? 'Solicitud de atención humana').trim();\nconst rawLastUserMsg = String(alert.last_user_message ?? '[Sin texto registrado]').trim();\nconst rawAssistantReply = String(alert.assistant_reply ?? '[Sin respuesta registrada]').trim();\nconst formattedDate = formatManaguaDate(alert.created_at);\n\nconst subjectLabel = sanitizeHeader(rawContactName || rawPhone).slice(0, 90);\nconst subject = sanitizeHeader(`[WhatsApp AI Agent] Solicitud de atención humana — ${subjectLabel}`);\nconst fromEmail = `Cruzmar AI Agent <${toEmail}>`;\n\nconst escContact = escapeHtml(rawContactName || 'Sin nombre registrado');\nconst escPhone = escapeHtml(rawPhone);\nconst escDate = escapeHtml(formattedDate);\nconst escReason = nl2brEscaped(rawReason);\nconst escLastUserMsg = nl2brEscaped(rawLastUserMsg);\nconst escAssistantReply = nl2brEscaped(rawAssistantReply);\nconst escAlertId = escapeHtml(alertId);\nconst escResumeCmd = escapeHtml(`/bot resume ${rawPhone}`);\n\nconst transcriptRowsHtml = transcript.length > 0\n  ? transcript.map((m) => {\n      const isUser = String(m?.role || '') === 'user';\n      const roleLabel = isUser ? 'Cliente' : 'Asistente IA';\n      const badgeBg = isUser ? '#e2e8f0' : '#dbeafe';\n      const badgeColor = isUser ? '#1e293b' : '#1e40af';\n      const ts = escapeHtml(String(m?.created_at_cst || ''));\n      const contentHtml = nl2brEscaped(String(m?.content || ''));\n      return (\n        '<tr>' +\n          `<td style=\"padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#64748b;white-space:nowrap;vertical-align:top;\">${ts}</td>` +\n          `<td style=\"padding:10px 12px;border-bottom:1px solid #e2e8f0;vertical-align:top;\"><span style=\"display:inline-block;padding:2px 8px;border-radius:9999px;font-size:11px;font-weight:600;background-color:${badgeBg};color:${badgeColor};\">${roleLabel}</span></td>` +\n          `<td style=\"padding:10px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;line-height:1.5;color:#0f172a;vertical-align:top;word-break:break-word;\">${contentHtml}</td>` +\n        '</tr>'\n      );\n    }).join('')\n  : '<tr><td colspan=\"3\" style=\"padding:12px;font-size:13px;color:#64748b;text-align:center;\">Sin mensajes previos registrados en el historial.</td></tr>';\n\nconst htmlBody = `<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>${escapeHtml(subject)}</title>\n</head>\n<body style=\"margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;\">\n  <table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"background-color:#f1f5f9;padding:24px 12px;\">\n    <tr>\n      <td align=\"center\">\n        <table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"max-width:640px;background-color:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(15,23,42,0.06);\">\n          <tr>\n            <td style=\"background-color:#0f172a;padding:24px 28px;border-bottom:4px solid #2563eb;\">\n              <div style=\"font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#93c5fd;font-weight:700;\">Cruzmar Sosa Software &middot; DevFolio Core</div>\n              <h1 style=\"margin:6px 0 0 0;font-size:20px;line-height:1.3;color:#ffffff;font-weight:700;\">Solicitud de Atenci&oacute;n Humana (Handover)</h1>\n              <div style=\"margin-top:6px;font-size:13px;color:#cbd5e1;\">Alerta operativa #${escAlertId} &bull; Asistente pausado autom&aacute;ticamente por 24 horas</div>\n            </td>\n          </tr>\n          <tr>\n            <td style=\"padding:24px 28px;\">\n              <table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:20px;\">\n                <tr>\n                  <td style=\"padding:16px 18px;\">\n                    <div style=\"font-size:12px;text-transform:uppercase;letter-spacing:0.8px;color:#475569;font-weight:700;margin-bottom:10px;\">Datos del Contacto</div>\n                    <table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"font-size:14px;line-height:1.6;\">\n                      <tr>\n                        <td style=\"width:150px;color:#64748b;padding:3px 0;vertical-align:top;\"><strong>Contacto:</strong></td>\n                        <td style=\"color:#0f172a;padding:3px 0;font-weight:600;\">${escContact}</td>\n                      </tr>\n                      <tr>\n                        <td style=\"color:#64748b;padding:3px 0;vertical-align:top;\"><strong>WhatsApp:</strong></td>\n                        <td style=\"color:#0f172a;padding:3px 0;font-family:Consolas,Menlo,monospace;\">+${escPhone}</td>\n                      </tr>\n                      <tr>\n                        <td style=\"color:#64748b;padding:3px 0;vertical-align:top;\"><strong>Fecha y hora:</strong></td>\n                        <td style=\"color:#0f172a;padding:3px 0;\">${escDate}</td>\n                      </tr>\n                      <tr>\n                        <td style=\"color:#64748b;padding:3px 0;vertical-align:top;\"><strong>Motivo:</strong></td>\n                        <td style=\"color:#1e3a8a;padding:3px 0;font-weight:600;\">${escReason}</td>\n                      </tr>\n                    </table>\n                  </td>\n                </tr>\n              </table>\n\n              <div style=\"margin-bottom:18px;\">\n                <div style=\"font-size:12px;text-transform:uppercase;letter-spacing:0.8px;color:#475569;font-weight:700;margin-bottom:8px;\">&Uacute;ltimo mensaje del cliente</div>\n                <div style=\"background-color:#eff6ff;border-left:4px solid #2563eb;padding:12px 16px;border-radius:0 6px 6px 0;font-size:14px;line-height:1.55;color:#0f172a;word-break:break-word;\">${escLastUserMsg}</div>\n              </div>\n\n              <div style=\"margin-bottom:22px;\">\n                <div style=\"font-size:12px;text-transform:uppercase;letter-spacing:0.8px;color:#475569;font-weight:700;margin-bottom:8px;\">Respuesta enviada por el asistente</div>\n                <div style=\"background-color:#f8fafc;border-left:4px solid #64748b;padding:12px 16px;border-radius:0 6px 6px 0;font-size:14px;line-height:1.55;color:#334155;word-break:break-word;\">${escAssistantReply}</div>\n              </div>\n\n              <div style=\"margin-bottom:22px;\">\n                <div style=\"font-size:12px;text-transform:uppercase;letter-spacing:0.8px;color:#475569;font-weight:700;margin-bottom:8px;\">Historial reciente de la conversaci&oacute;n</div>\n                <table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border:1px solid #e2e8f0;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;\">\n                  <thead>\n                    <tr style=\"background-color:#f1f5f9;\">\n                      <th align=\"left\" style=\"padding:9px 12px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #cbd5e1;\">Hora (CST)</th>\n                      <th align=\"left\" style=\"padding:9px 12px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #cbd5e1;\">Rol</th>\n                      <th align=\"left\" style=\"padding:9px 12px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #cbd5e1;\">Mensaje</th>\n                    </tr>\n                  </thead>\n                  <tbody>\n                    ${transcriptRowsHtml}\n                  </tbody>\n                </table>\n              </div>\n\n              <table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"background-color:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;\">\n                <tr>\n                  <td style=\"padding:14px 18px;\">\n                    <div style=\"font-size:12px;text-transform:uppercase;letter-spacing:0.8px;color:#166534;font-weight:700;margin-bottom:6px;\">Control Operativo por WhatsApp</div>\n                    <p style=\"margin:0 0 8px 0;font-size:13px;line-height:1.5;color:#14532d;\">El asistente autom&aacute;tico permanecer&aacute; en silencio para este contacto durante 24 horas para que puedas atenderlo directamente. Cuando finalices, reactiva el asistente enviando desde tu n&uacute;mero administrador:</p>\n                    <div style=\"background-color:#ffffff;border:1px solid #86efac;border-radius:6px;padding:8px 12px;font-family:Consolas,Menlo,monospace;font-size:13px;color:#0f172a;font-weight:600;\">${escResumeCmd}</div>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n          <tr>\n            <td style=\"background-color:#f8fafc;padding:14px 28px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;text-align:center;\">\n              Notificaci&oacute;n autom&aacute;tica generada por WhatsApp AI Agent &bull; Cruzmar Sosa Software\n            </td>\n          </tr>\n        </table>\n      </td>\n    </tr>\n  </table>\n</body>\n</html>`;\n\nconst transcriptLinesText = transcript.length > 0\n  ? transcript.map((m) => {\n      const roleLabel = String(m?.role || '') === 'user' ? 'Cliente' : 'Asistente IA';\n      const ts = String(m?.created_at_cst || '');\n      const content = String(m?.content || '').replace(/\\r\\n|\\r/g, '\\n');\n      return `[${ts}] ${roleLabel}: ${content}`;\n    }).join('\\n')\n  : 'Sin mensajes previos registrados en el historial.';\n\nconst textBody = [\n  'CRUZMAR SOSA SOFTWARE / DEVFOLIO CORE',\n  'SOLICITUD DE ATENCIÓN HUMANA (HANDOVER)',\n  '============================================================',\n  `Alerta ID: #${alertId}`,\n  `Contacto: ${rawContactName || 'Sin nombre registrado'}`,\n  `WhatsApp: +${rawPhone}`,\n  `Fecha y hora: ${formattedDate}`,\n  `Motivo del handover: ${rawReason}`,\n  'Estado del asistente: Pausado automáticamente por 24 horas',\n  '',\n  '--- ÚLTIMO MENSAJE DEL CLIENTE ---',\n  rawLastUserMsg,\n  '',\n  '--- RESPUESTA ENVIADA POR EL ASISTENTE ---',\n  rawAssistantReply,\n  '',\n  '--- HISTORIAL RECIENTE DE LA CONVERSACIÓN ---',\n  transcriptLinesText,\n  '',\n  '--- CONTROL OPERATIVO ---',\n  'Cuando finalices la atención, reactiva el asistente enviando desde tu WhatsApp administrador:',\n  `/bot resume ${rawPhone}`,\n].join('\\n');\n\nreturn [{\n  json: {\n    id: alertId,\n    alert_id: alertId,\n    wamid_inbound: rawWamid,\n    attempts: alert.attempts,\n    fromEmail,\n    toEmail,\n    subject,\n    htmlBody,\n    textBody,\n  },\n  pairedItem: { item: 0 },\n}];",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      },
+      "notes": "Strictly HTML-escapes all untrusted user/DB fields, strips CR/LF from headers, and generates formal corporate HTML + plain text templates.",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "475f9ae5-acdc-4f62-ac0e-003af5656a3e",
+      "name": "Handle Alert Failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1392,
+        368
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$(\"Loop Over Alerts\").last().json.alert_id, String($json.error?.message || $json.error?.description || $json.error || $json.message || \"Unknown handover email error\").replace(/Bearer\\s+[A-Za-z0-9._\\-]+/gi, \"Bearer [REDACTED]\").replace(/AIza[A-Za-z0-9_\\-]+/g, \"[REDACTED_KEY]\").replace(/password[^\\s,;]{0,40}/gi, \"password=[REDACTED]\").slice(0, 1000)] }}"
+        },
+        "query": "UPDATE wa_handover_alerts\nSET\n  status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'pending' END,\n  last_error = $2::text,\n  next_attempt_at = CASE\n    WHEN attempts >= 5 THEN next_attempt_at\n    ELSE NOW() + (POWER(2, LEAST(attempts, 10)) * INTERVAL '30 seconds')\n  END\nWHERE id = $1::bigint\nRETURNING id AS alert_id, wamid_inbound, status, attempts, next_attempt_at, last_error;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9abda45e-6798-46df-bcba-b10223336628",
+      "name": "Send Handover Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        944,
+        176
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "send",
+        "fromEmail": "={{ $(\"Build Formal Email\").last().json.fromEmail }}",
+        "toEmail": "={{ $(\"Build Formal Email\").last().json.toEmail }}",
+        "subject": "={{ $(\"Build Formal Email\").last().json.subject }}",
+        "emailFormat": "both",
+        "html": "={{ $(\"Build Formal Email\").last().json.htmlBody }}",
+        "text": "={{ $(\"Build Formal Email\").last().json.textBody }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "ZNhwpF5ftE6qJnHS",
+          "name": "Gmail SMTP - Handover Alerts"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "webhookId": "c66c1336-b80a-4494-9d63-0b968e310a44"
+    },
+    {
+      "id": "6360fb29-14d7-4b50-ab09-0f851f553c2c",
+      "name": "Mark Alert Sent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1168,
+        128
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$(\"Loop Over Alerts\").last().json.alert_id] }}"
+        },
+        "query": "UPDATE wa_handover_alerts\nSET\n  status = 'sent',\n  sent_at = NOW(),\n  last_error = NULL\nWHERE id = $1::bigint\nRETURNING id AS alert_id, wamid_inbound, status, attempts, sent_at;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "911363c7-a050-467e-a662-93aef721c348",
+      "name": "Has Valid Alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "has-valid-alert-id-cond",
+              "leftValue": "={{ $json.id !== undefined && $json.id !== null && /^\\d+$/.test(String($json.id).trim()) && String($json.conversation_id ?? \"\").trim().length > 0 && String($json.phone_number ?? \"\").trim().length > 0 }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          }
+        },
+        "options": {}
+      },
+      "notes": "Explicit gate blocking empty/synthetic Postgres {success:true} items when wa_handover_alerts has 0 rows."
+    }
+  ],
+  "connections": {
+    "Schedule Every 30s": {
+      "main": [
+        [
+          {
+            "node": "Claim Handover Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Recent Transcript": {
+      "main": [
+        [
+          {
+            "node": "Build Formal Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Alert Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Alerts": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Load Recent Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Formal Email": {
+      "main": [
+        [
+          {
+            "node": "Send Handover Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Alert Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Alert Failure": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Handover Email": {
+      "main": [
+        [
+          {
+            "node": "Mark Alert Sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Alert Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Alert Sent": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Alert Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Handover Alerts": {
+      "main": [
+        [
+          {
+            "node": "Has Valid Alert?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Valid Alert?": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": {
+    "node:Schedule Every 30s": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
+  "nodeGroups": [
+    {
+      "id": "de71286d-53ee-4c22-b24d-ee9c6aae85b9",
+      "name": "Per-Alert Email Dispatch",
+      "nodeIds": [
+        "28f90664-522d-4718-8b1e-00cd9b930427",
+        "46314c5c-3c46-452a-9cdb-353f8791d33f",
+        "627b592c-0a01-468f-a49c-94ea1a4ec1a7",
+        "9abda45e-6798-46df-bcba-b10223336628",
+        "6360fb29-14d7-4b50-ab09-0f851f553c2c",
+        "475f9ae5-acdc-4f62-ac0e-003af5656a3e"
+      ],
+      "description": "Loads recent transcript, validates & HTML-escapes into a formal Gmail template, sends via SMTP, and marks sent or backs off."
+    }
+  ],
+  "pinData": null,
+  "tags": [],
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "versionId": "82c60e90-daf2-482f-b324-1ccb06a5b646"
+}
