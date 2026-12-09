@@ -1,0 +1,379 @@
+{
+  "id": "EbN7Cu85CVyDxeVm",
+  "name": "03 - Inbox Processor",
+  "description": "Polls wa_inbox every 15s using FOR UPDATE SKIP LOCKED with 3-minute lease recovery, upserts conversations/messages, respects human handover, queues Phase 6 stub replies to wa_outbox, and handles retries/dead-letter.",
+  "active": true,
+  "nodes": [
+    {
+      "id": "372e9db9-4c27-4fc7-804b-3d9ced37a81b",
+      "name": "Schedule Every 15s",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "04099948-765f-45cb-923c-ef88e0a4ea7a",
+      "name": "Claim Inbox Batch",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH dead_lettered AS (\n  UPDATE wa_inbox\n  SET\n    status = 'failed',\n    last_error = COALESCE(last_error, 'Lease expired after max attempts'),\n    processed_at = NOW()\n  WHERE status = 'processing'\n    AND attempts >= 5\n    AND COALESCE(next_attempt_at, received_at + INTERVAL '3 minutes') <= NOW()\n  RETURNING id\n),\nclaimed AS (\n  SELECT id\n  FROM wa_inbox\n  WHERE (\n      status = 'received'\n      AND COALESCE(next_attempt_at, received_at) <= NOW()\n    )\n    OR (\n      status = 'processing'\n      AND attempts < 5\n      AND COALESCE(next_attempt_at, received_at + INTERVAL '3 minutes') <= NOW()\n    )\n  ORDER BY received_at ASC, id ASC\n  FOR UPDATE SKIP LOCKED\n  LIMIT 5\n)\nUPDATE wa_inbox AS i\nSET\n  status = 'processing',\n  attempts = i.attempts + 1,\n  next_attempt_at = NOW() + INTERVAL '3 minutes'\nFROM claimed\nWHERE i.id = claimed.id\nRETURNING\n  i.id AS inbox_id,\n  i.wamid,\n  i.phone_number,\n  i.phone_number_id,\n  i.message_type,\n  i.message_text,\n  i.contact_name,\n  i.attempts,\n  i.received_at;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      }
+    },
+    {
+      "id": "692b29fa-7442-45f4-8689-193089a264d1",
+      "name": "Upsert Conversation & Save Inbound",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        496,
+        448
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH conv AS (\n  INSERT INTO wa_conversations (\n    phone_number, contact_name, last_message_at, updated_at\n  )\n  VALUES ($1, NULLIF($2, ''), NOW(), NOW())\n  ON CONFLICT (phone_number) DO UPDATE\n  SET\n    contact_name = COALESCE(NULLIF(EXCLUDED.contact_name, ''), wa_conversations.contact_name),\n    last_message_at = NOW(),\n    updated_at = NOW()\n  RETURNING id, phone_number, contact_name, bot_paused_until, handover_reason\n),\nsaved_msg AS (\n  INSERT INTO wa_messages (conversation_id, role, content, wamid)\n  SELECT\n    conv.id,\n    'user',\n    COALESCE(NULLIF(BTRIM($4), ''), '[' || $3 || ']'),\n    $5\n  FROM conv\n  ON CONFLICT (wamid) DO NOTHING\n  RETURNING id\n)\nSELECT\n  $6::bigint AS inbox_id,\n  $5::text AS wamid,\n  conv.id AS conversation_id,\n  (conv.bot_paused_until IS NOT NULL AND conv.bot_paused_until > NOW()) AS is_human_handover,\n  conv.bot_paused_until,\n  conv.handover_reason,\n  conv.phone_number,\n  $7::text AS phone_number_id,\n  $3::text AS message_type,\n  $4::text AS message_text,\n  conv.contact_name,\n  $8::integer AS attempts\nFROM conv;",
+        "options": {
+          "queryReplacement": "={{ [$(\"Loop Over Items\").last().json.phone_number, $(\"Loop Over Items\").last().json.contact_name, $(\"Loop Over Items\").last().json.message_type, $(\"Loop Over Items\").last().json.message_text, $(\"Loop Over Items\").last().json.wamid, $(\"Loop Over Items\").last().json.inbox_id, $(\"Loop Over Items\").last().json.phone_number_id, $(\"Loop Over Items\").last().json.attempts] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "dc17bcf9-c404-4793-a225-c2ae2ca66108",
+      "name": "Is Human Handover?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        720,
+        208
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "is-human-handover-cond",
+              "leftValue": "={{ $(\"Upsert Conversation & Save Inbound\").last().json.is_human_handover }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9a691a68-140d-459f-8f8d-b3d17862ca66",
+      "name": "Mark Inbox Done",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1392,
+        128
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE wa_inbox\nSET\n  status = 'processed',\n  processed_at = NOW(),\n  last_error = NULL\nWHERE id = $1::bigint\nRETURNING id AS inbox_id, wamid, status, attempts, processed_at;",
+        "options": {
+          "queryReplacement": "={{ [$(\"Loop Over Items\").last().json.inbox_id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "5cd975b0-6d50-444d-b98a-7306e598bc63",
+      "name": "Prepare Reply (Phase 6 Stub)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        944,
+        272
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const item = $input.first().json;\nconst messageType = String(item.message_type ?? 'unknown');\nconst rawText = item.message_text === null || item.message_text === undefined ? '' : String(item.message_text).trim();\n\nconst MAX_ECHO_LEN = 300;\nlet replyText;\nif (messageType === 'text' && rawText.length > 0) {\n  const truncated = rawText.length > MAX_ECHO_LEN ? rawText.slice(0, MAX_ECHO_LEN) + '...' : rawText;\n  replyText = `[Phase 6 Stub] Recibido: \"${truncated}\"`;\n} else {\n  replyText = '[Phase 6 Stub] Por ahora solo proceso mensajes de texto.';\n}\n\nreturn [{\n  json: {\n    ...item,\n    reply_text: replyText,\n    assistant_wamid: `reply:${item.wamid}`,\n  },\n  pairedItem: { item: 0 },\n}];"
+      }
+    },
+    {
+      "id": "92606d36-64fd-4b46-836f-77a9b347a633",
+      "name": "Enqueue Outbox & Save Assistant Msg",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1168,
+        272
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH outbox_ins AS (\n  INSERT INTO wa_outbox (wamid_inbound, phone_number, message_text, status)\n  VALUES ($1, $2, $3, 'pending')\n  ON CONFLICT (wamid_inbound) DO NOTHING\n  RETURNING id\n),\nmsg_ins AS (\n  INSERT INTO wa_messages (conversation_id, role, content, wamid)\n  VALUES ($4::uuid, 'assistant', $3, $5)\n  ON CONFLICT (wamid) DO NOTHING\n  RETURNING id\n)\nSELECT\n  $6::bigint AS inbox_id,\n  $1::text AS wamid,\n  $7::integer AS attempts,\n  EXISTS (SELECT 1 FROM outbox_ins) AS outbox_inserted,\n  EXISTS (SELECT 1 FROM msg_ins) AS assistant_msg_inserted;",
+        "options": {
+          "queryReplacement": "={{ [$(\"Prepare Reply (Phase 6 Stub)\").last().json.wamid, $(\"Prepare Reply (Phase 6 Stub)\").last().json.phone_number, $(\"Prepare Reply (Phase 6 Stub)\").last().json.reply_text, $(\"Prepare Reply (Phase 6 Stub)\").last().json.conversation_id, $(\"Prepare Reply (Phase 6 Stub)\").last().json.assistant_wamid, $(\"Prepare Reply (Phase 6 Stub)\").last().json.inbox_id, $(\"Prepare Reply (Phase 6 Stub)\").last().json.attempts] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1b810775-2861-4c73-9ec0-86be27a8e086",
+      "name": "Loop Over Items",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1840,
+        352
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "51aa49ca-14fa-438d-843b-a77e089e158e",
+      "name": "Handle Item Failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1616,
+        352
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE wa_inbox\nSET\n  status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'received' END,\n  last_error = $2::text,\n  processed_at = CASE WHEN attempts >= 5 THEN NOW() ELSE NULL END,\n  next_attempt_at = CASE\n    WHEN attempts >= 5 THEN next_attempt_at\n    ELSE NOW() + (POWER(2, LEAST(attempts, 10)) * INTERVAL '15 seconds')\n  END\nWHERE id = $1::bigint\nRETURNING id AS inbox_id, wamid, status, attempts, next_attempt_at, last_error, processed_at;",
+        "options": {
+          "queryReplacement": "={{ [$(\"Loop Over Items\").last().json.inbox_id, String($json.error?.message || $json.error || $json.message || \"Unknown processing error\").slice(0, 1000)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Schedule Every 15s": {
+      "main": [
+        [
+          {
+            "node": "Claim Inbox Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Inbox Batch": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Conversation & Save Inbound": {
+      "main": [
+        [
+          {
+            "node": "Is Human Handover?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Item Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Human Handover?": {
+      "main": [
+        [
+          {
+            "node": "Mark Inbox Done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Reply (Phase 6 Stub)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Inbox Done": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Item Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Reply (Phase 6 Stub)": {
+      "main": [
+        [
+          {
+            "node": "Enqueue Outbox & Save Assistant Msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enqueue Outbox & Save Assistant Msg": {
+      "main": [
+        [
+          {
+            "node": "Mark Inbox Done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Item Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Upsert Conversation & Save Inbound",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Item Failure": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": {
+    "node:Schedule Every 15s": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
+  "nodeGroups": [
+    {
+      "id": "df5ad534-5f83-4a6b-84aa-942fdbfc0a0c",
+      "name": "Per-Item Inbox Processing",
+      "nodeIds": [
+        "1b810775-2861-4c73-9ec0-86be27a8e086",
+        "692b29fa-7442-45f4-8689-193089a264d1",
+        "dc17bcf9-c404-4793-a225-c2ae2ca66108",
+        "5cd975b0-6d50-444d-b98a-7306e598bc63",
+        "92606d36-64fd-4b46-836f-77a9b347a633",
+        "9a691a68-140d-459f-8f8d-b3d17862ca66",
+        "51aa49ca-14fa-438d-843b-a77e089e158e"
+      ],
+      "description": "Processes claimed wa_inbox items one-by-one: upserts conversation, checks handover, queues stub reply, marks processed, or backs off errors."
+    }
+  ],
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "versionId": "98e0a3cd-eaa8-40de-bd65-f771bbbb19a3"
+}

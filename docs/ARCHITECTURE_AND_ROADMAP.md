@@ -80,6 +80,8 @@ n8n — Workflow 04 (Human Handover — si `needs_human === true`)
 
 > **Nota técnica (n8n 2.49.7 — JS Task Runner):** En nodos `Code` (JavaScript), las variables de entorno se leen mediante `$env.*` (nunca `process.env`) y el cuerpo crudo para validación HMAC se obtiene con `this.helpers.getBinaryDataBuffer(0, 'data')` + `Buffer` + `crypto.timingSafeEqual`.
 
+> **Nota técnica (Workflow 03 — Concurrencia e Idempotencia):** `03 - Inbox Processor` opera con los estados reales `processed`/`failed` de `wa_inbox`, evalúa handover humano mediante `bot_paused_until > NOW()`, recupera jobs huérfanos en `'processing'` usando un lease de 3 minutos en `next_attempt_at`, y garantiza idempotencia doble mediante `UNIQUE (wamid_inbound)` en `wa_outbox` y `UNIQUE (wamid)` en `wa_messages`.
+
 > **Nota técnica (Supabase SSL):** La conexión local desde n8n utiliza `Session Pooler` (puerto `5432`) con `SSL: Require` e `Ignore SSL Issues: true` como workaround temporal de certificado; la verificación estricta mediante el CA Certificate oficial de Supabase queda pendiente para la **Fase 10 (Seguridad)**.
 
 ---
@@ -100,8 +102,8 @@ whatsapp-ai-agent-n8n/
 ├── workflows/                      # Exportaciones reales desde n8n (nunca JSON vacíos)
 │   ├── 01-meta-webhook-verification.json
 │   ├── 02-whatsapp-inbound.json
-│   ├── 03-message-processor.json
-│   └── 04-human-handover.json
+│   ├── 03-inbox-processor.json
+│   └── 04-outbox-dispatcher.json
 ├── prompts/
 │   └── business-system-prompt.md   # System Prompt versionado y reglas anti-injection
 ├── docs/
@@ -127,9 +129,9 @@ whatsapp-ai-agent-n8n/
 | **3** | Proyecto dedicado en Supabase, scripts SQL (`wa_conversations`, `wa_inbox`, `wa_messages`, `wa_outbox` + índices) y credencial Postgres SSL en n8n. | **GATE 3:** Consulta de conectividad y verificación de las 4 tablas `wa_*` exitosa desde n8n. | `APPROVED` |
 | **4** | App en Meta for Developers, WhatsApp API Setup, autorización de número personal como destinatario de prueba, `App Secret`, `Verify Token`, `Phone Number ID` y token temporal en `.env`. | **GATE 4:** Credenciales de prueba completas en `.env` y número personal verificado como destinatario sin migrar cuenta personal. | `APPROVED` |
 | **5** | Workflows `01` (GET verification) y `02` (POST con Raw Body, verificación HMAC-SHA256 real en ejecución e inserción atómica en `wa_inbox` antes del `200 OK`). | **GATE 5:** Meta valida callback GET (`200` + `hub.challenge`, `403` si falla); POST rechaza firmas inválidas (`401`), persiste válidos en `wa_inbox` y deduplica `wamid`. | `APPROVED` |
-| **6** | Workflow `03` (Schedule Trigger, reclamo `FOR UPDATE SKIP LOCKED`, recuperación de `processing` atascados, filtro de tipos de evento y lectura de memoria de 8 turnos). | **GATE 6:** Mensajes de texto pasan de `received` → `processing` sin carreras, eventos `statuses` se ignoran y la memoria se aísla por `phone_number`. | `IN_PROGRESS` |
-| **7** | API Key de Gemini (o Groq), selección de modelo activo confirmado, `prompts/business-system-prompt.md` y validación estricta del JSON de salida con fallback. | **GATE 7:** El modelo devuelve JSON válido (`reply`, `needs_human`, `handover_reason`, `lead`), no inventa precios y maneja errores sin romper el flujo. | `LOCKED` |
-| **8** | Registro en `wa_outbox`, envío por HTTP Request a Meta Graph API en 1 sola burbuja y actualización transaccional (`sent`, `wa_messages`, `wa_inbox = processed`) con manejo de timeouts. | **GATE 8:** Respuesta real recibida en WhatsApp, `meta_message_id` registrado en `wa_outbox` y control ante errores/timeouts sin envíos duplicados. | `LOCKED` |
+| **6** | Workflow `03 - Inbox Processor` (Schedule Trigger 15s, reclamo `FOR UPDATE SKIP LOCKED`, lease de 3 min en `next_attempt_at`, upsert `wa_conversations`/`wa_messages`, handover por `bot_paused_until > NOW()`, cola `wa_outbox` idempotente y backoff/DLQ). | **GATE 6:** 4/4 pruebas (IA, handover, concurrencia sin colisiones y backoff/DLQ) + integración real en vivo `02 → 03` (`processed` / `wa_outbox pending`). | `APPROVED` |
+| **7** | **Walking Skeleton — `04 - Outbox Dispatcher`:** envío por HTTP Request a Meta Graph API (`v25.0`) en 1 sola burbuja, captura de `meta_message_id` (`sent`) y manejo de reintentos/errores sin envíos duplicados *(reordenado antes del LLM para cerrar el ciclo completo WhatsApp → `02` → `03` → `04` → WhatsApp y aislar bugs de transporte de Meta antes de integrar IA)*. | **GATE 7:** Respuesta real recibida en WhatsApp (`+505 8427-2759`), `meta_message_id` registrado en `wa_outbox` y control ante fallos/timeouts sin duplicados. | `IN_PROGRESS` |
+| **8** | **Cerebro LLM (Gemini/Groq) + Memoria:** API Key, selección de modelo activo, lectura de los últimos 8 turnos de `wa_messages`, `prompts/business-system-prompt.md` y validación estricta del JSON de salida con fallback (reemplazando el stub de `03`). | **GATE 8:** El modelo devuelve JSON válido (`reply`, `needs_human`, `handover_reason`, `lead`), no inventa precios y maneja errores sin romper el flujo. | `LOCKED` |
 | **9** | Persistencia de leads, activación de `bot_paused_until`, notificación a Cruzmar (Gmail/Telegram), workflow `04` de handover/reactivación y mecanismo de respuesta humana. | **GATE 9:** Al solicitar hablar con Cruzmar o cotizar, el bot pausa 24 h, notifica el lead, ignora mensajes automáticos mientras dura la pausa y puede reactivarse limpiamente. | `LOCKED` |
 | **10** | Batería integral de pruebas: seguridad de webhooks (8 casos), conversación comercial (8 escenarios), persistencia SQL, recuperación ante apagón de Docker y auditoría de secretos/logs. | **GATE 10:** 100 % de pruebas funcionales, de seguridad y de recuperación ejecutadas y verificadas con evidencia real. | `LOCKED` |
 | **11** | Exportación limpia de los 4 workflows JSON (sin secretos) y redacción final de `docs/` + `README.md` documentando arquitectura, pruebas reales y limitaciones conocidas. | **GATE 11:** Repositorio reproducible, libre de secretos y listo para presentarse como caso de estudio técnico. | `LOCKED` |
