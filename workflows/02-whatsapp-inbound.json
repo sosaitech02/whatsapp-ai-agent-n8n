@@ -1,0 +1,347 @@
+{
+  "id": "oU2lqsVvLJycZTxm",
+  "name": "02 - WhatsApp Inbound",
+  "description": "Receives Meta WhatsApp POST webhooks, verifies HMAC-SHA256 on raw body bytes, and atomically persists inbound messages to Supabase wa_inbox before returning 200 OK.",
+  "active": true,
+  "nodes": [
+    {
+      "id": "405fcb8d-d54c-4260-a78b-7869381d2e33",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp",
+        "authentication": "none",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "85c96168-261e-4340-9bd9-70e664bfce86"
+    },
+    {
+      "id": "26dc6bde-7954-4ad6-a7b8-9003b7803ecb",
+      "name": "Validate HMAC & Parse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const crypto = require('crypto');\n\nconst item = $input.first();\nconst headers = item.json?.headers || {};\nlet signatureHeader = '';\nfor (const [k, v] of Object.entries(headers)) {\n  if (k.toLowerCase() === 'x-hub-signature-256') {\n    signatureHeader = Array.isArray(v) ? String(v[0] ?? '') : String(v ?? '');\n    break;\n  }\n}\n\nconst appSecret = String($env.META_APP_SECRET ?? '');\n\nlet rawBuffer = null;\nif (item.binary && item.binary.data) {\n  try {\n    rawBuffer = await this.helpers.getBinaryDataBuffer(0, 'data');\n  } catch (e) {\n    rawBuffer = null;\n  }\n}\nif ((!rawBuffer || rawBuffer.length === 0) && item.json && item.json.rawBody !== undefined && item.json.rawBody !== null) {\n  const rb = item.json.rawBody;\n  if (Buffer.isBuffer(rb)) {\n    rawBuffer = rb;\n  } else if (typeof rb === 'string' && rb.length > 0) {\n    rawBuffer = Buffer.from(rb, 'utf8');\n  }\n}\n\nif (!rawBuffer || rawBuffer.length === 0) {\n  return [{ json: { isValidSignature: false, hasInboundMessage: false, rejectReason: 'missing_raw_body' } }];\n}\n\nif (!appSecret || !signatureHeader.startsWith('sha256=')) {\n  return [{ json: { isValidSignature: false, hasInboundMessage: false, rejectReason: 'missing_signature_or_secret' } }];\n}\n\nconst expectedSig = 'sha256=' + crypto.createHmac('sha256', appSecret).update(rawBuffer).digest('hex');\nconst sigBuf = Buffer.from(signatureHeader, 'utf8');\nconst expectedBuf = Buffer.from(expectedSig, 'utf8');\nconst isValidSignature = sigBuf.length === expectedBuf.length && crypto.timingSafeEqual(sigBuf, expectedBuf);\n\nif (!isValidSignature) {\n  return [{ json: { isValidSignature: false, hasInboundMessage: false, rejectReason: 'invalid_signature' } }];\n}\n\nlet payload;\ntry {\n  payload = JSON.parse(rawBuffer.toString('utf8'));\n} catch (e) {\n  return [{ json: { isValidSignature: true, hasInboundMessage: false, ignoreReason: 'invalid_json' } }];\n}\n\nconst change = payload?.entry?.[0]?.changes?.[0];\nif (change?.field === 'messages' && Array.isArray(change?.value?.messages) && change.value.messages.length > 0) {\n  const msg = change.value.messages[0];\n  const contact = Array.isArray(change.value.contacts) ? change.value.contacts[0] : null;\n  const metadata = change.value.metadata || {};\n  const wamid = String(msg?.id ?? '');\n  const phoneNumber = String(msg?.from ?? '');\n  if (!wamid || !phoneNumber) {\n    return [{ json: { isValidSignature: true, hasInboundMessage: false, ignoreReason: 'missing_wamid_or_phone' } }];\n  }\n  const messageType = String(msg?.type ?? 'unknown');\n  const messageText = messageType === 'text' ? (msg?.text?.body ?? null) : null;\n  return [{\n    json: {\n      isValidSignature: true,\n      hasInboundMessage: true,\n      wamid,\n      phone_number: phoneNumber,\n      phone_number_id: metadata.phone_number_id ? String(metadata.phone_number_id) : null,\n      message_type: messageType,\n      message_text: messageText,\n      contact_name: contact?.profile?.name ? String(contact.profile.name) : null,\n      payload_json: JSON.stringify(payload),\n    },\n  }];\n}\n\nreturn [{\n  json: {\n    isValidSignature: true,\n    hasInboundMessage: false,\n    eventField: change?.field ?? 'unknown',\n  },\n}];"
+      }
+    },
+    {
+      "id": "5f2013a7-54b1-4155-abb4-88a00046978d",
+      "name": "Valid Signature?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        496,
+        320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "valid-signature-cond",
+              "leftValue": "={{ $(\"Validate HMAC & Parse\").item.json.isValidSignature }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22b1c42e-b86b-4382-85f0-5f3b73c9a24c",
+      "name": "Has Inbound Message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        752,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "has-inbound-cond",
+              "leftValue": "={{ $(\"Validate HMAC & Parse\").item.json.hasInboundMessage }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "21b5ca3c-1a5b-4028-bcc4-61f45b7dbb6c",
+      "name": "Persist to wa_inbox",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1024,
+        224
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH inserted AS (\n  INSERT INTO wa_inbox (\n    wamid, phone_number, phone_number_id, message_type, message_text, contact_name, payload\n  )\n  VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)\n  ON CONFLICT (wamid) DO NOTHING\n  RETURNING wamid\n)\nSELECT\n  COALESCE((SELECT wamid FROM inserted), $1) AS wamid,\n  EXISTS (SELECT 1 FROM inserted) AS was_inserted;",
+        "options": {
+          "queryReplacement": "={{ [$(\"Validate HMAC & Parse\").item.json.wamid, $(\"Validate HMAC & Parse\").item.json.phone_number, $(\"Validate HMAC & Parse\").item.json.phone_number_id, $(\"Validate HMAC & Parse\").item.json.message_type, $(\"Validate HMAC & Parse\").item.json.message_text, $(\"Validate HMAC & Parse\").item.json.contact_name, $(\"Validate HMAC & Parse\").item.json.payload_json] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CEnrjr0W4CSbktvP",
+          "name": "Supabase Postgres - WA Agent"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "3b64f32a-a985-4105-8158-f16c96f0e561",
+      "name": "Respond 200 Event Ignored",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1136,
+        192
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "EVENT_RECEIVED",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "4e519c6b-e6c8-4f0d-8380-e7e20862342c",
+      "name": "Respond 401 Invalid Signature",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        752,
+        288
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Invalid signature",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "95a6d2c8-c1de-4fce-9a0d-fcaf0a9ea916",
+      "name": "Respond 200 Persisted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1248,
+        128
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "EVENT_RECEIVED",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "706e87cd-3c2b-4aaf-b219-1567c95eb6aa",
+      "name": "Respond 500 DB Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1248,
+        320
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Persistence error",
+        "options": {
+          "responseCode": 500,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate HMAC & Parse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate HMAC & Parse": {
+      "main": [
+        [
+          {
+            "node": "Valid Signature?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Signature?": {
+      "main": [
+        [
+          {
+            "node": "Has Inbound Message?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 Invalid Signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Inbound Message?": {
+      "main": [
+        [
+          {
+            "node": "Persist to wa_inbox",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 Event Ignored",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist to wa_inbox": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Persisted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 500 DB Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "nodeGroups": [
+    {
+      "id": "5929843b-0116-40f3-bb7e-a94ceb596d5c",
+      "name": "HMAC Verification",
+      "nodeIds": [
+        "26dc6bde-7954-4ad6-a7b8-9003b7803ecb",
+        "5f2013a7-54b1-4155-abb4-88a00046978d"
+      ],
+      "description": "Verifies Meta X-Hub-Signature-256 against raw body bytes via timingSafeEqual and parses the WhatsApp payload."
+    },
+    {
+      "id": "ca0b4a75-543a-4a9c-a367-558528e239ed",
+      "name": "Inbox Persistence & ACK",
+      "nodeIds": [
+        "21b5ca3c-1a5b-4028-bcc4-61f45b7dbb6c",
+        "95a6d2c8-c1de-4fce-9a0d-fcaf0a9ea916",
+        "706e87cd-3c2b-4aaf-b219-1567c95eb6aa"
+      ],
+      "description": "Idempotently inserts inbound messages into wa_inbox by wamid and returns 200 only after persistence, or 500 on DB error."
+    }
+  ],
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "versionId": "a41075a7-5380-452a-828f-dee4d293772f"
+}

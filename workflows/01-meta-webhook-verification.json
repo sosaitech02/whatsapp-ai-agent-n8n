@@ -1,0 +1,177 @@
+{
+  "id": "yyNrClnWAYnxW3Yp",
+  "name": "01 - Meta Webhook Verification",
+  "description": "",
+  "active": true,
+  "nodes": [
+    {
+      "parameters": {
+        "path": "whatsapp",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "eac664f3-c970-44dd-8cec-3dc5ffa18a77",
+      "name": "Webhook",
+      "webhookId": "a5e9495e-ed16-4276-a401-63d80c84cf7a"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst query = $input.first().json.query || {};\nconst mode = String(query['hub.mode'] ?? '');\nconst token = String(query['hub.verify_token'] ?? '');\nconst challenge = String(query['hub.challenge'] ?? '');\nconst expectedToken = String($env.META_VERIFY_TOKEN ?? '');\n\nlet tokenMatches = false;\nif (expectedToken.length > 0 && token.length > 0) {\n  const tokenBuf = Buffer.from(token, 'utf8');\n  const expectedBuf = Buffer.from(expectedToken, 'utf8');\n  if (tokenBuf.length === expectedBuf.length) {\n    tokenMatches = crypto.timingSafeEqual(tokenBuf, expectedBuf);\n  }\n}\n\nreturn [{\n  json: {\n    isValid: mode === 'subscribe' && tokenMatches && challenge.length > 0,\n    challenge\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        304,
+        0
+      ],
+      "id": "ea64e1ec-dab2-4541-8f57-7c0fe57cdbee",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "9b692333-0168-43e0-947b-818bc5548a02",
+              "leftValue": "={{ $json.isValid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        608,
+        -16
+      ],
+      "id": "efe22ad3-edbf-467d-bfcf-c869b34c4159",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.challenge }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        832,
+        -112
+      ],
+      "id": "430150b3-d6a3-42e9-962c-0abaa89ee1ee",
+      "name": "Respond 200 Challenge"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Forbidden",
+        "options": {
+          "responseCode": 403,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        832,
+        80
+      ],
+      "id": "f2649c16-cc99-45a3-afe9-fd6953e2a300",
+      "name": "Respond 403 Forbidden"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Challenge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 403 Forbidden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "versionId": "e05f8e00-9f41-47a3-a0a7-beb2bd4a2b00"
+}
