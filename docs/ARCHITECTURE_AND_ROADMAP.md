@@ -1,5 +1,7 @@
 # WhatsApp AI Agent (n8n + Meta Cloud API + Supabase) — Arquitectura y Roadmap
 
+> **Estado general del proyecto:** `COMPLETED (Production-Ready Local Stack)` — Fases 0 a 11 aprobadas (GATE 0 – GATE 11). Operación local (Windows + Docker Desktop + WSL 2) + Cloudflare Quick Tunnel a costo `$0/mes`.
+
 ## 1. Visión general y objetivo del sistema
 Agente comercial de WhatsApp orientado a ingeniería de producción para los servicios de desarrollo de software a la medida de **Cruzmar Sosa** (León, Nicaragua). El sistema cumple dos responsabilidades principales:
 1. **Atención comercial inteligente:** responder consultas sobre servicios, metodología y capacidades en un único mensaje claro y profesional.
@@ -135,17 +137,10 @@ whatsapp-ai-agent-n8n/
 │   ├── 03-inbox-processor.json
 │   ├── 04-outbox-dispatcher.json
 │   └── 05-handover-email-notifier.json
-├── prompts/
-│   └── business-system-prompt.md   # System Prompt versionado y reglas anti-injection
 ├── docs/
-│   ├── ARCHITECTURE_AND_ROADMAP.md # Documento maestro de contexto (este archivo)
-│   ├── ARCHITECTURE.md
-│   ├── INSTALLATION.md
-│   ├── ENVIRONMENT.md
-│   ├── SECURITY.md
-│   ├── TESTING.md
-│   └── OPERATIONS.md
-└── README.md
+│   ├── ARCHITECTURE_AND_ROADMAP.md # Documento maestro de contexto y Gates 0–11 (este archivo)
+│   └── OPERATIONS_RUNBOOK.md       # Guía operativa diaria (Quick Tunnel, /bot, sync-kb, troubleshooting)
+└── README.md                       # Documentación de portafolio, arquitectura Mermaid e inicio rápido
 ```
 
 ---
@@ -165,4 +160,4 @@ whatsapp-ai-agent-n8n/
 | **8** | **Cerebro Multimodal Gemini + KB `devfolio-core` + Defense-in-Depth:** `knowledge/devfolio-core-kb.json` + `database/004_knowledge_base.sql` (`wa_knowledge_base` con RLS), `gemini-3.6-flash` (`thinkingLevel: minimal`) + failover automático `gemini-3.5-flash-lite` con `responseSchema` estricto, memoria de últimos 10 turnos, visión multimodal Meta Graph API `v25.0` (JPEG/PNG/WebP `<= 5 MB`), blindaje de 4 capas (Rate Limit SQL `>8/5m`, `<user_input>` + `SECURITY_POLICY`, guardrail determinístico JS con lista blanca dinámica de URLs/anclas y `guardrail_reason`, aislamiento `last_error`) y migración a System User Token permanente. | **GATE 8:** 6/6 pruebas funcionales, 6/6 Red-Team, 8/8 pruebas unitarias del guardrail con anclas `#fragment`, y UAT completo en vivo desde WhatsApp `+505 8427-2759` (texto, mentiras, memoria EN, visión real `#experience` y captura ajena, audio, ataque Red-Team vivo y handover + silencio). | `APPROVED` |
 | **9** | **Handover Formal por Gmail, Comandos Admin `/bot`, Enrutamiento Dinámico e Higiene:** migración `database/005_handover_alerts.sql` (RLS), workflow `05 - Handover Email Notifier` (`96lb7jCXMxLFaYQp`, SMTP cifrado + escape anti-HTML-injection + transcript + backoff/DLQ), comandos `/bot` restringidos por `$env.ADMIN_PHONE_NUMBER` (`status`, `list-paused`, `resume`, `pause`), poda Docker (`EXECUTIONS_DATA_PRUNE=true`, `48 h`, `2000`), `scripts/sync-kb.ps1`, enrutamiento dinámico `gemini-3.5-flash-lite` (texto) / `gemini-3.8-flash` (visión/fallback) y corrección `SELECT * FROM updated;` + puerta `IF` en `03`, `04` y `05`. | **GATE 9:** 3/3 pruebas controladas (handover + escape HTML en Gmail, admin vs. tercero no autorizado, `SKIP LOCKED`/DLQ), prueba de silencio en colas vacías (`0` ítems / `0` correos en `03`/`04`/`05`) y UAT en vivo desde `+505 8427-2759` (`/bot status`, `/bot help`, handover con correo `sent` único, `/bot list-paused`, `/bot resume` y visión de `#projects`). | `APPROVED` |
 | **10** | **Endurecimiento Final, Optimización de Visión, Helper Quick Tunnel y Regresión E2E:** optimización de `03` (`gemini-3.5-flash-lite` principal para texto + imagen `30 s`, `gemini-3.8-flash` fallback `60 s`), helper `scripts/update-tunnel-url.ps1` para operación diaria en local (`--protocol http2`), auditoría de perímetro Caddy `:8080`, verificación RLS en `6/6` tablas `wa_*`, poda SQLite activa (`EXECUTIONS_DATA_PRUNE=true`), escaneo global de `0` secretos y regresión E2E integral de `01`–`05`. | **GATE 10:** Visión verificada en `5.39 s` sobre `cover.webp` (`verified`, sin guardrail), validación sintáctica/negativa de `update-tunnel-url.ps1`, hardening check 100 % PASS (`0` secretos en repo) y regresión E2E completa `01`–`05` + silencio en colas vacías en verde. | `APPROVED` |
-| **11** | Exportación limpia de los 5 workflows JSON (sin secretos) y redacción final de `docs/` + `README.md` documentando arquitectura, operación local con Quick Tunnel, pruebas reales y limitaciones conocidas. | **GATE 11:** Repositorio reproducible, libre de secretos y listo para presentarse como caso de estudio técnico. | `IN_PROGRESS` |
+| **11** | **Documentación Final, Runbook Operativo y Cierre del Proyecto:** redacción de `README.md` de nivel portafolio (arquitectura Mermaid, tabla `01`–`05`, matriz *Defense-in-Depth*, métricas reales e inicio rápido reproducible), creación de `docs/OPERATIONS_RUNBOOK.md` (arranque diario en 3 pasos con Quick Tunnel `--protocol http2`, comandos `/bot`, `sync-kb.ps1`, troubleshooting y anexo 24/7) y auditoría final de `0` secretos en todo el repositorio. | **GATE 11:** Repositorio 100 % reproducible, documentación fiel a los archivos reales, `0` secretos filtrados y proyecto cerrado formalmente (`COMPLETED`). | `APPROVED` |
