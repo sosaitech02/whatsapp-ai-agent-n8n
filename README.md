@@ -1,4 +1,4 @@
-﻿# WhatsApp AI Agent (n8n + Meta Cloud API + Supabase + Gemini)
+# WhatsApp AI Agent (n8n + Meta Cloud API + Supabase + Gemini)
 
 [![Stack](https://img.shields.io/badge/n8n-2.49.7-EA4B71?logo=n8n&logoColor=white)](#stack-técnico)
 [![Meta Cloud API](https://img.shields.io/badge/Meta%20Graph%20API-v25.0-0668E1?logo=meta&logoColor=white)](#arquitectura-del-sistema)
